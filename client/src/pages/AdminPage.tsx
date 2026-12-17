@@ -16,6 +16,8 @@ import {
   Users,
   ImageIcon,
   DatabaseZap,
+  ChevronLeft,
+  ChevronRight,
   X,
   Check,
 } from "lucide-react";
@@ -30,8 +32,10 @@ import {
   type Performance,
   type ResultRow,
   type Voter,
+  type VoterVote,
 } from "../lib/api";
-import { Panel, SectionTitle, Ticker } from "../components/ui";
+import { Panel, Ticker } from "../components/ui";
+import { Crown } from "../components/Crown";
 
 type Tab = "results" | "candidates" | "performances" | "voters";
 
@@ -371,33 +375,46 @@ function Results() {
   return (
     <div className="grid gap-3 md:grid-cols-2">
       {Object.entries(byCat).map(([cat, list]) => {
-        const max = Math.max(1, ...list.map((r) => r.votes));
+        // Bars are shares of ALL votes cast in this category (not relative to the leader).
+        const catTotal = list.reduce((n, r) => n + r.votes, 0);
         const label = categoryMeta[cat as Category]?.label ?? cat;
         return (
           <Panel key={cat} className="p-4">
-            <SectionTitle n={label.slice(0, 2).toUpperCase()}>{label}</SectionTitle>
+            <div className="mb-3 flex items-center gap-3">
+              <span className="bg-acid px-2 py-0.5 text-xs font-extrabold text-black">{label.slice(0, 2).toUpperCase()}</span>
+              <h2 className="text-sm font-extrabold uppercase tracking-[0.25em] text-white">{label}</h2>
+              <span className="ml-auto tabular-nums text-[10px] font-bold uppercase tracking-[0.2em] text-white/40">
+                {catTotal} vote{catTotal === 1 ? "" : "s"}
+              </span>
+            </div>
             <div className="space-y-3">
-              {list.map((r) => (
-                <div key={r.target_id} className="flex items-center gap-3">
-                  <div className="h-10 w-8 shrink-0 overflow-hidden border-2 border-white/20 bg-edge">
-                    {r.photo ? <img src={r.photo} alt="" className="h-full w-full object-cover" /> : null}
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="mb-1 flex justify-between text-xs font-bold uppercase">
-                      <span className="truncate text-white/70">{r.name}</span>
-                      <span className="ml-2 tabular-nums text-acid">{r.votes}</span>
+              {list.map((r) => {
+                const pct = catTotal ? Math.round((r.votes / catTotal) * 100) : 0;
+                return (
+                  <div key={r.target_id} className="flex items-center gap-3">
+                    <div className="h-10 w-8 shrink-0 overflow-hidden border-2 border-white/20 bg-edge">
+                      {r.photo ? <img src={r.photo} alt="" className="h-full w-full object-cover" /> : null}
                     </div>
-                    <div className="h-2 border-2 border-white/40">
-                      <motion.div
-                        className="h-full bg-acid"
-                        initial={{ width: 0 }}
-                        animate={{ width: `${(r.votes / max) * 100}%` }}
-                        transition={{ type: "spring", stiffness: 120, damping: 20 }}
-                      />
+                    <div className="min-w-0 flex-1">
+                      <div className="mb-1 flex items-baseline justify-between gap-2 text-xs font-bold uppercase">
+                        <span className="truncate text-white/70">{r.name}</span>
+                        <span className="shrink-0 tabular-nums">
+                          <span className="text-acid">{r.votes}</span>
+                          <span className="ml-1.5 text-white/40">{pct}%</span>
+                        </span>
+                      </div>
+                      <div className="h-2 border-2 border-white/40">
+                        <motion.div
+                          className="h-full bg-acid"
+                          initial={{ width: 0 }}
+                          animate={{ width: `${pct}%` }}
+                          transition={{ type: "spring", stiffness: 120, damping: 20 }}
+                        />
+                      </div>
                     </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </Panel>
         );
@@ -610,24 +627,40 @@ function PerformanceCard({
 }
 
 /* ---------- voters ---------- */
+const PAGE_SIZE = 20;
+
 function Voters({ onLogout }: { onLogout: () => void }) {
   const [q, setQ] = useState("");
+  const [page, setPage] = useState(0);
   const [rows, setRows] = useState<Voter[]>([]);
+  const [total, setTotal] = useState(0);
+  const [loading, setLoading] = useState(false);
+  const [selected, setSelected] = useState<Voter | null>(null);
   const [form, setForm] = useState({ student_id: "", name: "", nrc: "" });
   const [err, setErr] = useState<string | null>(null);
 
   const search = useCallback(async () => {
+    setLoading(true);
     try {
-      setRows(await api.admin.searchVoters(q));
+      const res = await api.admin.searchVoters(q, PAGE_SIZE, page * PAGE_SIZE);
+      setRows(res.items);
+      setTotal(res.total);
     } catch {
       onLogout();
+    } finally {
+      setLoading(false);
     }
-  }, [q, onLogout]);
+  }, [q, page, onLogout]);
 
   useEffect(() => {
     const t = setTimeout(search, 250);
     return () => clearTimeout(t);
   }, [search]);
+
+  // Back to page 1 whenever the query changes.
+  useEffect(() => {
+    setPage(0);
+  }, [q]);
 
   async function add(e: React.FormEvent) {
     e.preventDefault();
@@ -644,12 +677,15 @@ function Voters({ onLogout }: { onLogout: () => void }) {
   async function remove(id: string) {
     if (!confirm(`REMOVE VOTER ${id} + VOTES?`)) return;
     await api.admin.deleteVoter(id);
+    if (selected?.student_id === id) setSelected(null);
     await search();
   }
 
+  const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+
   return (
     <div className="space-y-3">
-      <form onSubmit={add} className="grid gap-2 border-3 border-white/80 bg-black p-3 sm:grid-cols-[1fr_1fr_1.4fr_auto]">
+      <form onSubmit={add} className="grid gap-2 border-3 border-white/80 bg-black p-3 sm:grid-cols-[1fr_1.2fr_1.4fr_auto]">
         <input value={form.student_id} onChange={(e) => setForm({ ...form, student_id: e.target.value })} placeholder="STUDENT ID" className="border-3 border-white/40 bg-black px-3 py-2 text-sm font-bold uppercase outline-none placeholder:text-white/20 focus:border-acid" />
         <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="NAME" className="border-3 border-white/40 bg-black px-3 py-2 text-sm font-bold uppercase outline-none placeholder:text-white/20 focus:border-acid" />
         <input value={form.nrc} onChange={(e) => setForm({ ...form, nrc: e.target.value })} placeholder="NRC" className="border-3 border-white/40 bg-black px-3 py-2 font-mono text-sm outline-none placeholder:text-white/20 focus:border-acid" />
@@ -672,20 +708,137 @@ function Voters({ onLogout }: { onLogout: () => void }) {
       <div className="border-3 border-white/80 bg-black">
         {rows.map((v, i) => (
           <div key={v.student_id} className={`flex items-center justify-between gap-2 px-3 py-3 ${i ? "border-t-2 border-white/10" : ""}`}>
-            <div className="min-w-0">
+            <button
+              onClick={() => setSelected(v)}
+              className="min-w-0 flex-1 text-left transition hover:opacity-70 active:opacity-50"
+            >
               <p className="truncate text-sm font-bold uppercase">
                 {v.name} <span className="text-acid">#{v.student_id}</span>
               </p>
               <p className="truncate font-mono text-[11px] text-white/30">{v.nrc}</p>
-            </div>
+            </button>
+            <ChevronRight className="h-4 w-4 shrink-0 text-white/30" />
             <button onClick={() => remove(v.student_id)} className="shrink-0 border-3 border-danger/60 p-1.5 text-danger active:bg-danger/10">
               <Trash2 className="h-4 w-4" />
             </button>
           </div>
         ))}
-        {!rows.length && <Empty text="NO MATCHES" />}
+        {!rows.length && !loading && <Empty text="NO MATCHES" />}
+        {loading && <Spinner />}
       </div>
+
+      {/* Pagination */}
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-[10px] font-bold uppercase tracking-[0.2em] text-white/40">
+          {total} VOTER{total === 1 ? "" : "S"}
+        </span>
+        <div className="flex items-center gap-1.5">
+          <button
+            onClick={() => setPage((p) => Math.max(0, p - 1))}
+            disabled={page === 0}
+            className="flex items-center gap-1 border-3 border-white/40 px-2.5 py-1.5 text-[10px] font-extrabold uppercase tracking-[0.15em] text-white/70 hover:border-white disabled:opacity-30"
+          >
+            <ChevronLeft className="h-3.5 w-3.5" /> Prev
+          </button>
+          <span className="min-w-[70px] text-center text-[10px] font-extrabold uppercase tracking-[0.15em] text-white/60">
+            {page + 1} / {pages}
+          </span>
+          <button
+            onClick={() => setPage((p) => Math.min(pages - 1, p + 1))}
+            disabled={page >= pages - 1}
+            className="flex items-center gap-1 border-3 border-white/40 px-2.5 py-1.5 text-[10px] font-extrabold uppercase tracking-[0.15em] text-white/70 hover:border-white disabled:opacity-30"
+          >
+            Next <ChevronRight className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      </div>
+
+      <AnimatePresence>
+        {selected && (
+          <VoterVotesModal voter={selected} onClose={() => setSelected(null)} />
+        )}
+      </AnimatePresence>
     </div>
+  );
+}
+
+/* Ballot for one student: every category with their pick. */
+function VoterVotesModal({ voter, onClose }: { voter: Voter; onClose: () => void }) {
+  const [votes, setVotes] = useState<VoterVote[] | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+
+  useEffect(() => {
+    api.admin
+      .voterVotes(voter.student_id)
+      .then((r) => setVotes(r.choices))
+      .catch((e) => setErr((e as Error).message));
+  }, [voter.student_id]);
+
+  const byCat = new Map((votes ?? []).map((v) => [v.category, v]));
+  const cats: Category[] = [...ROLE_ORDER, "PERFORMANCE"];
+
+  return (
+    <motion.div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      onClick={onClose}
+    >
+      <motion.div
+        className="w-full max-w-md border-3 border-white/80 bg-black"
+        initial={{ scale: 0.94, y: 16, opacity: 0 }}
+        animate={{ scale: 1, y: 0, opacity: 1 }}
+        exit={{ scale: 0.96, opacity: 0 }}
+        transition={{ type: "spring", stiffness: 380, damping: 28 }}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-start justify-between gap-2 border-b-3 border-white/80 p-3">
+          <div className="min-w-0">
+            <p className="truncate text-sm font-extrabold uppercase">{voter.name}</p>
+            <p className="truncate font-mono text-[10px] text-white/40">
+              #{voter.student_id} · {voter.nrc}
+            </p>
+          </div>
+          <button onClick={onClose} aria-label="Close" className="shrink-0 border-2 border-white/40 p-1 text-white/60 hover:border-danger hover:text-danger">
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        <div className="max-h-[60vh] space-y-1.5 overflow-y-auto p-3">
+          {!votes && !err && <Spinner />}
+          {err && <p className="text-xs font-bold uppercase text-danger">{err}</p>}
+          {votes &&
+            cats.map((cat) => {
+              const v = byCat.get(cat);
+              return (
+                <div key={cat} className="flex items-center gap-2 border-2 border-white/15 p-2">
+                  <div className="h-12 w-9 shrink-0 overflow-hidden border-2 border-white/20 bg-edge">
+                    {v?.photo ? (
+                      <img src={v.photo} alt="" className="h-full w-full object-cover" />
+                    ) : (
+                      <div className="flex h-full w-full items-center justify-center text-white/15">
+                        <Crown category={cat} className="h-4 w-4" />
+                      </div>
+                    )}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-[9px] font-bold uppercase tracking-[0.2em] text-white/40">{categoryMeta[cat].label}</p>
+                    <p className={`truncate text-xs font-extrabold uppercase ${v ? "text-white" : "text-white/25"}`}>
+                      {v ? v.name : "— not voted —"}
+                    </p>
+                  </div>
+                  {v ? <Check className="h-4 w-4 shrink-0 text-acid" strokeWidth={3} /> : <X className="h-4 w-4 shrink-0 text-white/15" />}
+                </div>
+              );
+            })}
+        </div>
+
+        <div className="border-t-3 border-white/80 px-3 py-2 text-[9px] font-bold uppercase tracking-[0.2em] text-white/40">
+          {votes ? `${votes.length} / ${cats.length} categories voted` : "loading…"}
+        </div>
+      </motion.div>
+    </motion.div>
   );
 }
 

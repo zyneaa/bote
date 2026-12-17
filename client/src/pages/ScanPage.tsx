@@ -1,12 +1,15 @@
 import { AnimatePresence, motion } from "framer-motion";
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { AlertTriangle, ArrowRight, Hash, IdCard, KeyRound, Loader2, QrCode, Terminal } from "lucide-react";
+import { AlertTriangle, ArrowRight, Hash, IdCard, KeyRound, Loader2, QrCode } from "lucide-react";
 import { api, session } from "../lib/api";
 import QRScanner from "../components/QRScanner";
 import { Panel, Ticker } from "../components/ui";
 
 type Mode = "qr" | "manual";
+
+/** NRC is compared case/space-insensitively: "9/ PA KA KHA" == "9/pakakha". */
+const normalizeNRC = (v: string) => v.replace(/\s+/g, "").toUpperCase();
 
 export default function ScanPage() {
   const nav = useNavigate();
@@ -40,8 +43,10 @@ export default function ScanPage() {
 
   function manualSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!id.trim() || !nrc.trim() || busy) return;
-    finish(api.scanManual(id.trim(), nrc.trim()));
+    const cleanID = id.replace(/\s+/g, "");
+    const cleanNRC = normalizeNRC(nrc);
+    if (!cleanID || !cleanNRC || busy) return;
+    finish(api.scanManual(cleanID, cleanNRC));
   }
 
   return (
@@ -57,12 +62,6 @@ export default function ScanPage() {
         >
           {/* Masthead */}
           <div className="mb-6 border-3 border-white/80 bg-black p-4">
-            <div className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.25em] text-acid">
-              <Terminal className="h-3.5 w-3.5" /> system://voting-kiosk
-              <span className="ml-auto flex items-center gap-1.5 text-white/40">
-                <span className="h-2 w-2 bg-acid blink" /> ONLINE
-              </span>
-            </div>
             <h1 className="mt-3 text-3xl font-extrabold uppercase leading-none tracking-tight sm:text-4xl">
               FRESHER
               <br />
@@ -121,7 +120,7 @@ export default function ScanPage() {
                     <input
                       value={id}
                       onChange={(e) => setId(e.target.value)}
-                      placeholder="6876"
+                      placeholder="Enter student ID"
                       inputMode="numeric"
                       autoComplete="off"
                       autoFocus
@@ -135,14 +134,14 @@ export default function ScanPage() {
                     <input
                       value={nrc}
                       onChange={(e) => setNrc(e.target.value)}
-                      placeholder="9/Pa Ka Kha(N)062526"
+                      placeholder="Enter NRC number"
                       autoComplete="off"
                       spellCheck={false}
                       className="w-full border-3 border-white/80 bg-black px-3 py-3 font-mono text-base outline-none placeholder:text-white/20 focus:border-acid focus:shadow-hard-acid"
                     />
                   </label>
                   <button
-                    disabled={busy || !id.trim() || !nrc.trim()}
+                    disabled={busy || !id.replace(/\s+/g, "") || !normalizeNRC(nrc)}
                     className="flex w-full items-center justify-center gap-2 border-3 border-black bg-acid py-3 text-sm font-extrabold uppercase tracking-[0.2em] text-black shadow-hard-white transition active:translate-x-0.5 active:translate-y-0.5 active:shadow-none disabled:opacity-40"
                   >
                     {busy ? <Loader2 className="h-5 w-5 animate-spin" /> : <ArrowRight className="h-5 w-5" />}

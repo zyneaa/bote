@@ -45,6 +45,20 @@ export interface ResultRow {
   votes: number;
 }
 
+export interface Paged<T> {
+  items: T[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+export interface VoterVote {
+  category: Category;
+  target_id: string;
+  name: string;
+  photo: string;
+}
+
 export interface Voter {
   student_id: string;
   name: string;
@@ -140,8 +154,18 @@ export const api = {
 
     flush: () => request<{ flushed: number; pending: number }>("/api/admin/flush", { method: "POST" }, true),
     results: () => request<ResultRow[]>("/api/admin/results", {}, true),
-    searchVoters: (q: string) =>
-      request<Voter[]>(`/api/admin/voters?q=${encodeURIComponent(q)}`, {}, true),
+    searchVoters: (q: string, limit = 20, offset = 0) =>
+      request<Paged<Voter>>(
+        `/api/admin/voters?q=${encodeURIComponent(q)}&limit=${limit}&offset=${offset}`,
+        {},
+        true,
+      ),
+    voterVotes: (id: string) =>
+      request<{ student_id: string; choices: VoterVote[] }>(
+        `/api/admin/voters/${encodeURIComponent(id)}/votes`,
+        {},
+        true,
+      ),
     createVoter: (v: { student_id: string; name: string; nrc: string }) =>
       request("/api/admin/voters", { method: "POST", body: JSON.stringify(v) }, true),
     deleteVoter: (id: string) =>

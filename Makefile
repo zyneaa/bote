@@ -12,7 +12,8 @@ help: ## Show this help
 
 # ---- Docker stacks ----
 up: ## Start dev stack (build + detach)
-	@LAN_IP=$(LAN_IP) $(COMPOSE_DEV) up -d --build
+	@LAN_IP=$(LAN_IP) $(COMPOSE_DEV) up -d --build; \
+		echo $(LAN_IP); \
 
 lan: ## Start dev stack and print the LAN URLs for your phone
 	@LAN_IP=$(LAN_IP) $(COMPOSE_DEV) up -d --build >/dev/null
