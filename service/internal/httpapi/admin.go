@@ -1,0 +1,392 @@
+package httpapi
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"golang.org/x/crypto/bcrypt"
+
+	"voting/service/internal/store"
+)
+
+type adminLoginReq struct {
+	Username string `json:"username"`
+	Password string `json:"password"`
+}
+
+func (a *API) adminLogin(w http.ResponseWriter, r *http.Request) {
+	var req adminLoginReq
+	if err := decode(r, &req); err != nil {
+		writeErr(w, 400, "bad request")
+		return
+	}
+	username, err := validUsername(req.Username)
+	if err != nil {
+		writeErr(w, 400, err.Error())
+		return
+	}
+	if len(req.Password) > 1024 {
+		writeErr(w, 400, "password too long")
+		return
+	}
+	var hash string
+	err = a.Pool.QueryRow(r.Context(), `SELECT password_hash FROM admins WHERE username=$1`, username).Scan(&hash)
+	if errors.Is(err, pgx.ErrNoRows) {
+		writeErr(w, http.StatusUnauthorized, "invalid credentials")
+		return
+	}
+	if err != nil {
+		writeErr(w, 500, "db error")
+		return
+	}
+	if bcrypt.CompareHashAndPassword([]byte(hash), []byte(req.Password)) != nil {
+		writeErr(w, http.StatusUnauthorized, "invalid credentials")
+		return
+	}
+	tok := a.newToken(KindAdmin, username, a.Cfg.AdminSessionTTL)
+	http.SetCookie(w, &http.Cookie{Name: "session", Value: tok, Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode})
+	writeJSON(w, 200, map[string]string{"token": tok, "username": username})
+}
+
+func (a *API) adminLogout(w http.ResponseWriter, r *http.Request) {
+	http.SetCookie(w, &http.Cookie{Name: "session", Value: "", Path: "/", MaxAge: -1})
+	writeJSON(w, 200, map[string]string{"status": "logged out"})
+}
+
+func (a *API) adminOverview(w http.ResponseWriter, r *http.Request) {
+	if _, ok := a.requireKind(w, r, KindAdmin); !ok {
+		return
+	}
+	allow, perfs, cands := a.Store.State()
+	var students, votes int64
+	_ = a.Pool.QueryRow(r.Context(), `SELECT COUNT(*) FROM students`).Scan(&students)
+	_ = a.Pool.QueryRow(r.Context(), `SELECT COUNT(*) FROM votes`).Scan(&votes)
+	writeJSON(w, 200, map[string]any{
+		"allow_vote_changes": allow,
+		"performances":       perfs,
+		"candidates":         cands,
+		"students":           students,
+		"votes":              votes,
+	})
+}
+
+type settingsReq struct {
+	AllowVoteChanges *bool `json:"allow_vote_changes"`
+}
+
+func (a *API) adminSettings(w http.ResponseWriter, r *http.Request) {
+	if _, ok := a.requireKind(w, r, KindAdmin); !ok {
+		return
+	}
+	var req settingsReq
+	if err := decode(r, &req); err != nil || req.AllowVoteChanges == nil {
+		writeErr(w, 400, "bad request")
+		return
+	}
+	val := "false"
+	if *req.AllowVoteChanges {
+		val = "true"
+	}
+	if _, err := a.Pool.Exec(r.Context(),
+		`INSERT INTO settings (key, value) VALUES ('allow_vote_changes', $1)
+		 ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value`, val); err != nil {
+		writeErr(w, 500, "db error")
+		return
+	}
+	// Refresh in-memory state immediately so no restart or next tick is needed.
+	a.Store.SetAllowChanges(*req.AllowVoteChanges)
+	writeJSON(w, 200, map[string]bool{"allow_vote_changes": *req.AllowVoteChanges})
+}
+
+type perfReq struct {
+	Name      string `json:"name"`
+	Photo     string `json:"photo"`
+	Active    *bool  `json:"active"`
+	SortOrder *int   `json:"sort_order"`
+}
+
+func (a *API) adminCreatePerf(w http.ResponseWriter, r *http.Request) {
+	if _, ok := a.requireKind(w, r, KindAdmin); !ok {
+		return
+	}
+	var req perfReq
+	if err := decode(r, &req); err != nil {
+		writeErr(w, 400, "bad request")
+		return
+	}
+	name, err := validateText(req.Name, "name", 120)
+	if err != nil {
+		writeErr(w, 400, err.Error())
+		return
+	}
+	p := store.Performance{Name: name, Photo: req.Photo, Active: true}
+	if req.Active != nil {
+		p.Active = *req.Active
+	}
+	if req.SortOrder != nil {
+		p.SortOrder = *req.SortOrder
+	}
+	err = a.Pool.QueryRow(r.Context(),
+		`INSERT INTO performances (name, photo, active, sort_order) VALUES ($1,$2,$3,$4)
+		 RETURNING id, created_at`, p.Name, p.Photo, p.Active, p.SortOrder).Scan(&p.ID, &p.CreatedAt)
+	if err != nil {
+		writeErr(w, 500, "db error")
+		return
+	}
+	a.Store.SetPerformance(p) // cache hook: new performance votable immediately
+	writeJSON(w, 201, p)
+}
+
+func (a *API) adminUpdatePerf(w http.ResponseWriter, r *http.Request) {
+	if _, ok := a.requireKind(w, r, KindAdmin); !ok {
+		return
+	}
+	id := r.PathValue("id")
+	var req perfReq
+	if err := decode(r, &req); err != nil {
+		writeErr(w, 400, "bad request")
+		return
+	}
+	var p store.Performance
+	err := a.Pool.QueryRow(r.Context(),
+		`UPDATE performances SET
+		   name = COALESCE(NULLIF($2,''), name),
+		   photo = COALESCE(NULLIF($3,''), photo),
+		   active = COALESCE($4, active),
+		   sort_order = COALESCE($5, sort_order)
+		 WHERE id=$1
+		 RETURNING id, name, photo, active, sort_order, created_at`,
+		id, strings.TrimSpace(req.Name), req.Photo, req.Active, req.SortOrder).
+		Scan(&p.ID, &p.Name, &p.Photo, &p.Active, &p.SortOrder, &p.CreatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		writeErr(w, 404, "not found")
+		return
+	}
+	if err != nil {
+		writeErr(w, 500, "db error")
+		return
+	}
+	a.Store.SetPerformance(p)
+	writeJSON(w, 200, p)
+}
+
+func (a *API) adminDeletePerf(w http.ResponseWriter, r *http.Request) {
+	if _, ok := a.requireKind(w, r, KindAdmin); !ok {
+		return
+	}
+	id := r.PathValue("id")
+	tx, err := a.Pool.Begin(r.Context())
+	if err != nil {
+		writeErr(w, 500, "db error")
+		return
+	}
+	defer tx.Rollback(r.Context())
+	if _, err := tx.Exec(r.Context(), `DELETE FROM votes WHERE category='PERFORMANCE' AND target_id=$1`, id); err != nil {
+		writeErr(w, 500, "db error")
+		return
+	}
+	if _, err := tx.Exec(r.Context(), `DELETE FROM tallies WHERE category='PERFORMANCE' AND target_id=$1`, id); err != nil {
+		writeErr(w, 500, "db error")
+		return
+	}
+	if _, err := tx.Exec(r.Context(), `DELETE FROM performances WHERE id=$1`, id); err != nil {
+		writeErr(w, 500, "db error")
+		return
+	}
+	if err := tx.Commit(r.Context()); err != nil {
+		writeErr(w, 500, "db error")
+		return
+	}
+	a.Store.RemovePerformance(id)
+	// Reload so any in-memory choices for this performance are dropped from tallies.
+	if err := a.Store.LoadAll(r.Context(), a.Pool); err != nil {
+		writeErr(w, 500, "cache refresh failed")
+		return
+	}
+	writeJSON(w, 200, map[string]string{"status": "deleted"})
+}
+
+// adminResults returns DB-persisted tallies joined with performance names.
+func (a *API) adminResults(w http.ResponseWriter, r *http.Request) {
+	if _, ok := a.requireKind(w, r, KindAdmin); !ok {
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	defer cancel()
+	type row struct {
+		Category string `json:"category"`
+		TargetID string `json:"target_id"`
+		Name     string `json:"name"`
+		Photo    string `json:"photo"`
+		Votes    int64  `json:"votes"`
+	}
+	rows, err := a.Pool.Query(ctx,
+		`SELECT t.category, t.target_id,
+		        COALESCE(p.name, c.name, t.target_id) AS name,
+		        COALESCE(p.photo, c.photo, '') AS photo,
+		        t.votes
+		 FROM tallies t
+		 LEFT JOIN performances p ON t.category='PERFORMANCE' AND p.id::text = t.target_id
+		 LEFT JOIN candidates c ON t.category<>'PERFORMANCE' AND c.id::text = t.target_id
+		 ORDER BY t.category, t.votes DESC`)
+	if err != nil {
+		writeErr(w, 500, "db error")
+		return
+	}
+	defer rows.Close()
+	out := []row{}
+	for rows.Next() {
+		var x row
+		if err := rows.Scan(&x.Category, &x.TargetID, &x.Name, &x.Photo, &x.Votes); err != nil {
+			writeErr(w, 500, "db error")
+			return
+		}
+		out = append(out, x)
+	}
+	writeJSON(w, 200, out)
+}
+
+// adminSearchVoters searches students by id, name or nrc (DB query, not via voter_hash).
+func (a *API) adminSearchVoters(w http.ResponseWriter, r *http.Request) {
+	if _, ok := a.requireKind(w, r, KindAdmin); !ok {
+		return
+	}
+	q := strings.TrimSpace(r.URL.Query().Get("q"))
+	like := "%" + q + "%"
+	rows, err := a.Pool.Query(r.Context(),
+		`SELECT student_id, name, nrc, created_at FROM students
+		 WHERE $1='' OR student_id ILIKE $2 OR name ILIKE $2 OR nrc ILIKE $2
+		 ORDER BY student_id LIMIT 100`, q, like)
+	if err != nil {
+		writeErr(w, 500, "db error")
+		return
+	}
+	defer rows.Close()
+	type voter struct {
+		StudentID string    `json:"student_id"`
+		Name      string    `json:"name"`
+		NRC       string    `json:"nrc"`
+		CreatedAt time.Time `json:"created_at"`
+	}
+	out := []voter{}
+	for rows.Next() {
+		var v voter
+		if err := rows.Scan(&v.StudentID, &v.Name, &v.NRC, &v.CreatedAt); err != nil {
+			writeErr(w, 500, "db error")
+			return
+		}
+		out = append(out, v)
+	}
+	writeJSON(w, 200, out)
+}
+
+type createVoterReq struct {
+	StudentID string `json:"student_id"`
+	Name      string `json:"name"`
+	NRC       string `json:"nrc"`
+}
+
+func (a *API) adminCreateVoter(w http.ResponseWriter, r *http.Request) {
+	if _, ok := a.requireKind(w, r, KindAdmin); !ok {
+		return
+	}
+	var req createVoterReq
+	if err := decode(r, &req); err != nil {
+		writeErr(w, 400, "bad request")
+		return
+	}
+	if strings.TrimSpace(req.StudentID) == "" || strings.TrimSpace(req.NRC) == "" {
+		writeErr(w, 400, "student_id and nrc required")
+		return
+	}
+	id, err := validStudentID(req.StudentID)
+	if err != nil {
+		writeErr(w, 400, err.Error())
+		return
+	}
+	nrc, err := validNRC(req.NRC)
+	if err != nil {
+		writeErr(w, 400, err.Error())
+		return
+	}
+	name, err := validateText(req.Name, "name", 120)
+	if err != nil {
+		writeErr(w, 400, err.Error())
+		return
+	}
+	_, err = a.Pool.Exec(r.Context(),
+		`INSERT INTO students (student_id, name, nrc) VALUES ($1,$2,$3)
+		 ON CONFLICT (student_id) DO UPDATE SET name=EXCLUDED.name, nrc=EXCLUDED.nrc`,
+		id, name, nrc)
+	if err != nil {
+		writeErr(w, 500, "db error")
+		return
+	}
+	// Cache hook: reload so the new voter is immediately accepted at scan.
+	if err := a.Store.LoadAll(r.Context(), a.Pool); err != nil {
+		writeErr(w, 500, "cache refresh failed")
+		return
+	}
+	writeJSON(w, 201, map[string]string{"status": "created"})
+}
+
+func (a *API) adminDeleteVoter(w http.ResponseWriter, r *http.Request) {
+	if _, ok := a.requireKind(w, r, KindAdmin); !ok {
+		return
+	}
+	id := r.PathValue("id")
+	hash := a.Store.HashVoter(id, "")
+	// We can't know nrc here reliably, so delete votes by recomputing after we read nrc.
+	var nrc string
+	err := a.Pool.QueryRow(r.Context(), `SELECT nrc FROM students WHERE student_id=$1`, id).Scan(&nrc)
+	if errors.Is(err, pgx.ErrNoRows) {
+		writeErr(w, 404, "not found")
+		return
+	}
+	if err != nil {
+		writeErr(w, 500, "db error")
+		return
+	}
+	hash = a.Store.HashVoter(id, nrc)
+	tx, err := a.Pool.Begin(r.Context())
+	if err != nil {
+		writeErr(w, 500, "db error")
+		return
+	}
+	defer tx.Rollback(r.Context())
+	_, _ = tx.Exec(r.Context(), `DELETE FROM votes WHERE voter_hash=$1`, hash)
+	_, _ = tx.Exec(r.Context(), `DELETE FROM students WHERE student_id=$1`, id)
+	if err := tx.Commit(r.Context()); err != nil {
+		writeErr(w, 500, "db error")
+		return
+	}
+	if err := a.Store.LoadAll(r.Context(), a.Pool); err != nil {
+		writeErr(w, 500, "cache refresh failed")
+		return
+	}
+	writeJSON(w, 200, map[string]string{"status": "deleted"})
+}
+
+// adminFlush immediately pushes all in-memory dirty votes to the database.
+func (a *API) adminFlush(w http.ResponseWriter, r *http.Request) {
+	if _, ok := a.requireKind(w, r, KindAdmin); !ok {
+		return
+	}
+	pending := a.Store.DirtyCount()
+	if pending == 0 {
+		writeJSON(w, 200, map[string]any{"flushed": 0, "pending": 0})
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 25*time.Second)
+	defer cancel()
+	n, err := a.Flusher.FlushNow(ctx)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "flush failed: "+err.Error())
+		return
+	}
+	writeJSON(w, 200, map[string]any{"flushed": n, "pending": a.Store.DirtyCount()})
+}

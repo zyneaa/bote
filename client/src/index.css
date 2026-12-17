@@ -1,0 +1,84 @@
+@import url("https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700;800&display=swap");
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: dark;
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+  min-height: 100dvh;
+}
+
+body {
+  margin: 0;
+  min-height: 100dvh;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right)
+    env(safe-area-inset-bottom) env(safe-area-inset-left);
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior-y: none;
+  background-color: #000;
+  /* Depth layers are rendered by <ParallaxBackground/> so they can drift with scroll. */
+  color: #f5f5f5;
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-feature-settings: "ss01";
+}
+
+/* Subtle global flicker for cyber feel */
+@keyframes flicker {
+  0%, 100% { opacity: 1; }
+  92% { opacity: 1; }
+  93% { opacity: 0.92; }
+  94% { opacity: 1; }
+}
+.flicker { animation: flicker 6s infinite; }
+
+/* Scanning line for the QR scanner */
+@keyframes scanline {
+  0% { transform: translateY(0); }
+  100% { transform: translateY(100%); }
+}
+.scanline {
+  animation: scanline 2s linear infinite;
+}
+
+/* Blinking caret / status dot */
+@keyframes blink {
+  0%, 49% { opacity: 1; }
+  50%, 100% { opacity: 0; }
+}
+.blink { animation: blink 1s steps(1) infinite; }
+
+/* Marquee for a ticker strip */
+@keyframes marquee {
+  0% { transform: translateX(0); }
+  100% { transform: translateX(-50%); }
+}
+.marquee { animation: marquee 18s linear infinite; }
+
+::selection {
+  background: #c6ff00;
+  color: #000;
+}
+
+/* Infinite marquee track for the chosen-candidate name lines.
+   CSS animation (not JS) so it reliably runs on refresh and every remount. */
+.marquee-track {
+  animation-name: marquee-x;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+  will-change: transform;
+}
+@keyframes marquee-x {
+  from { transform: translateX(0); }
+  to { transform: translateX(-50%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .marquee-track { animation: none; }
+  .scanline { animation: none; }
+}

@@ -1,0 +1,22 @@
+{
+	auto_https off
+}
+
+:8443 {
+	tls /certs/cert.pem /certs/key.pem
+
+	encode gzip
+
+	handle /api/* {
+		reverse_proxy service:8080
+	}
+
+	handle {
+		reverse_proxy client:80
+	}
+
+	header {
+		Referrer-Policy strict-origin-when-cross-origin
+		X-Content-Type-Options nosniff
+	}
+}

@@ -1,0 +1,106 @@
+name: voting-dev
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-voting}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-voting}
+      POSTGRES_DB: ${POSTGRES_DB:-voting}
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata-dev:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-voting} -d ${POSTGRES_DB:-voting}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  service:
+    build:
+      context: ../service
+      dockerfile: Dockerfile
+    environment:
+      ADDR: ":8080"
+      DATABASE_URL: postgres://${POSTGRES_USER:-voting}:${POSTGRES_PASSWORD:-voting}@db:5432/${POSTGRES_DB:-voting}?sslmode=disable
+      VOTER_PEPPER: ${VOTER_PEPPER:-dev-pepper-change-me}
+      SESSION_SECRET: ${SESSION_SECRET:-dev-session-secret-change-me}
+      FLUSH_INTERVAL_SECONDS: ${FLUSH_INTERVAL_SECONDS:-60}
+      # LAN phones hit the client over http://<lan-ip>:5173 (nginx proxies /api same-origin,
+      # so CORS is not exercised), but include the LAN origins too for direct API calls.
+      CORS_ORIGINS: ${CORS_ORIGINS:-*}
+      UPLOAD_DIR: /data/uploads
+    ports:
+      - "8080:8080"
+    volumes:
+      - uploads:/data/uploads
+    depends_on:
+      db:
+        condition: service_healthy
+      permissions:
+        condition: service_completed_successfully
+    # Dev container runs the built image; `/api -healthcheck` hits its own /api/health.
+    healthcheck:
+      test: ["CMD", "/api", "-healthcheck"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
+
+  client:
+    build:
+      context: ../client
+      dockerfile: Dockerfile
+    ports:
+      - "5173:80"
+    depends_on:
+      - service
+
+  # Chowns the uploads volume so the distroless nonroot API user can write to it.
+  permissions:
+    image: busybox:1.36
+    restart: "no"
+    volumes:
+      - uploads:/data/uploads
+    command: ["sh", "-c", "chown -R 65532:65532 /data/uploads && chmod 755 /data/uploads"]
+    user: "0:0"
+
+  # Generates a self-signed cert (LAN IP in SAN) once, into a shared volume.
+  certgen:
+    image: alpine:3.20
+    restart: "no"
+    environment:
+      LAN_IP: ${LAN_IP:-}
+    volumes:
+      - ./gen-cert.sh:/gen-cert.sh:ro
+      - certs:/certs
+    command: ["sh", "-c", "apk add --no-cache openssl >/dev/null && /bin/sh /gen-cert.sh"]
+
+  # HTTPS terminator for LAN camera access (camera requires a secure context).
+  # Trust the cert once on the phone (see `make ca`). http://<lan-ip>:5173 still
+  # works for manual entry without any trust step.
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "8443:8443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - certs:/certs:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      certgen:
+        condition: service_completed_successfully
+      client:
+        condition: service_started
+      service:
+        condition: service_started
+
+volumes:
+  pgdata-dev:
+  uploads:
+  certs:
+  caddy_data:
+  caddy_config:
