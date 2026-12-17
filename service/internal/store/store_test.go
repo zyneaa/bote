@@ -72,3 +72,28 @@ func TestVoteFlow(t *testing.T) {
 		t.Fatal("drain should clear dirty set")
 	}
 }
+
+func TestNRCAndIDNormalisation(t *testing.T) {
+	s := New([]byte("pepper"))
+	variants := []string{
+		"9/Pa Ka Kha(N)062526",
+		"9/pakakha(n)062526",
+		"9/PAKAKHA(N)062526",
+		"  9/ PA KA KHA(N)062526 ",
+		"9/pa\tka  kha (N) 062526",
+	}
+	want := s.HashVoter("6876", variants[0])
+	for _, v := range variants {
+		if got := s.HashVoter("6876", v); got != want {
+			t.Fatalf("NRC %q hashed differently", v)
+		}
+	}
+	// Student ID: whitespace-insensitive, case-insensitive.
+	if s.HashVoter(" 6876 ", variants[0]) != want {
+		t.Fatal("id whitespace should not matter")
+	}
+	// Different NRC must not match.
+	if s.HashVoter("6876", "9/Pa Ka Kha(N)999999") == want {
+		t.Fatal("different NRC must not match")
+	}
+}

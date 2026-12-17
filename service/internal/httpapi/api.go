@@ -67,6 +67,7 @@ func (a *API) Routes() http.Handler {
 	mux.HandleFunc("POST /api/admin/flush", rateLimit(generalLimiter, a.adminFlush))
 	mux.HandleFunc("GET /api/admin/results", rateLimit(generalLimiter, a.adminResults))
 	mux.HandleFunc("GET /api/admin/voters", rateLimit(generalLimiter, a.adminSearchVoters))
+	mux.HandleFunc("GET /api/admin/voters/{id}/votes", rateLimit(generalLimiter, a.adminVoterVotes))
 	mux.HandleFunc("POST /api/admin/voters", rateLimit(generalLimiter, a.adminCreateVoter))
 	mux.HandleFunc("DELETE /api/admin/voters/{id}", rateLimit(generalLimiter, a.adminDeleteVoter))
 

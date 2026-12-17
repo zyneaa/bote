@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -250,17 +251,28 @@ func (a *API) adminResults(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, out)
 }
 
-// adminSearchVoters searches students by id, name or nrc (DB query, not via voter_hash).
+// adminSearchVoters lists students (paginated) filtered by id / name / nrc.
 func (a *API) adminSearchVoters(w http.ResponseWriter, r *http.Request) {
 	if _, ok := a.requireKind(w, r, KindAdmin); !ok {
 		return
 	}
 	q := strings.TrimSpace(r.URL.Query().Get("q"))
 	like := "%" + q + "%"
+	limit := clampInt(atoiOr(r.URL.Query().Get("limit"), 20), 1, 200)
+	offset := maxInt(atoiOr(r.URL.Query().Get("offset"), 0), 0)
+
+	var total int64
+	if err := a.Pool.QueryRow(r.Context(),
+		`SELECT COUNT(*) FROM students
+		 WHERE $1='' OR student_id ILIKE $2 OR name ILIKE $2 OR nrc ILIKE $2`, q, like).Scan(&total); err != nil {
+		writeErr(w, 500, "db error")
+		return
+	}
+
 	rows, err := a.Pool.Query(r.Context(),
 		`SELECT student_id, name, nrc, created_at FROM students
 		 WHERE $1='' OR student_id ILIKE $2 OR name ILIKE $2 OR nrc ILIKE $2
-		 ORDER BY student_id LIMIT 100`, q, like)
+		 ORDER BY student_id LIMIT $3 OFFSET $4`, q, like, limit, offset)
 	if err != nil {
 		writeErr(w, 500, "db error")
 		return
@@ -281,7 +293,73 @@ func (a *API) adminSearchVoters(w http.ResponseWriter, r *http.Request) {
 		}
 		out = append(out, v)
 	}
-	writeJSON(w, 200, out)
+	writeJSON(w, 200, map[string]any{
+		"items":  out,
+		"total":  total,
+		"limit":  limit,
+		"offset": offset,
+	})
+}
+
+// adminVoterVotes returns a single student's ballot (category -> target) by
+// recomputing their voter_hash. Admin-only; never exposes hashes of others.
+func (a *API) adminVoterVotes(w http.ResponseWriter, r *http.Request) {
+	if _, ok := a.requireKind(w, r, KindAdmin); !ok {
+		return
+	}
+	id := r.PathValue("id")
+	var nrc string
+	err := a.Pool.QueryRow(r.Context(), `SELECT nrc FROM students WHERE student_id=$1`, id).Scan(&nrc)
+	if errors.Is(err, pgx.ErrNoRows) {
+		writeErr(w, 404, "not found")
+		return
+	}
+	if err != nil {
+		writeErr(w, 500, "db error")
+		return
+	}
+	hash := a.Store.HashVoter(id, nrc)
+
+	// Prefer live in-memory state (includes votes not yet flushed).
+	live := a.Store.Choices(hash)
+	choices := map[string]string{}
+	for c, t := range live {
+		choices[string(c)] = t
+	}
+	// Merge anything persisted that isn't in memory (e.g. after a restart edge).
+	rows, err := a.Pool.Query(r.Context(),
+		`SELECT category, target_id FROM votes WHERE voter_hash=$1`, hash)
+	if err == nil {
+		for rows.Next() {
+			var cat, tid string
+			if rows.Scan(&cat, &tid) == nil {
+				if _, ok := choices[cat]; !ok {
+					choices[cat] = tid
+				}
+			}
+		}
+		rows.Close()
+	}
+
+	// Resolve target names/photos for display.
+	type picked struct {
+		Category string `json:"category"`
+		TargetID string `json:"target_id"`
+		Name     string `json:"name"`
+		Photo    string `json:"photo"`
+	}
+	out := []picked{}
+	for cat, tid := range choices {
+		p := picked{Category: cat, TargetID: tid, Name: tid}
+		_ = a.Pool.QueryRow(r.Context(),
+			`SELECT COALESCE(p.name, c.name, $2), COALESCE(p.photo, c.photo, '')
+			 FROM (SELECT 1) z
+			 LEFT JOIN performances p ON p.id::text = $1
+			 LEFT JOIN candidates c ON c.id::text = $1`,
+			tid, tid).Scan(&p.Name, &p.Photo)
+		out = append(out, p)
+	}
+	writeJSON(w, 200, map[string]any{"student_id": id, "choices": out})
 }
 
 type createVoterReq struct {
@@ -389,4 +467,28 @@ func (a *API) adminFlush(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, 200, map[string]any{"flushed": n, "pending": a.Store.DirtyCount()})
+}
+
+func atoiOr(s string, def int) int {
+	if n, err := strconv.Atoi(s); err == nil {
+		return n
+	}
+	return def
+}
+
+func clampInt(v, lo, hi int) int {
+	if v < lo {
+		return lo
+	}
+	if v > hi {
+		return hi
+	}
+	return v
+}
+
+func maxInt(a, b int) int {
+	if a > b {
+		return a
+	}
+	return b
 }
