@@ -64,6 +64,29 @@ export interface Voter {
   name: string;
   nrc: string;
   created_at: string;
+  voter_hash: string;
+}
+
+export interface LogEvent {
+  id?: number;
+  at: string;
+  kind: "vote" | "change" | "noop" | "reject" | "flush" | "admin" | "voter";
+  message: string;
+  category?: string;
+  target_id?: string;
+  voter_hash?: string;
+  actor?: string;
+}
+
+/** WebSocket URL for the live log stream (token goes in the query string). */
+export function logsSocketURL(): string {
+  const proto = location.protocol === "https:" ? "wss:" : "ws:";
+  return `${proto}//${location.host}/api/admin/logs/ws?token=${encodeURIComponent(session.adminToken() || "")}`;
+}
+
+export interface ActivityPoint {
+  t: string;
+  votes: number;
 }
 
 export interface AdminOverview {
@@ -153,7 +176,17 @@ export const api = {
     },
 
     flush: () => request<{ flushed: number; pending: number }>("/api/admin/flush", { method: "POST" }, true),
+    reloadVoters: () =>
+      request<{ reloaded: number; at: string }>("/api/admin/voters/reload", { method: "POST" }, true),
+    activity: (minutes = 60, bucket = 300) =>
+      request<{ bucket: number; minutes: number; points: ActivityPoint[] }>(
+        `/api/admin/activity?minutes=${minutes}&bucket=${bucket}`,
+        {},
+        true,
+      ),
     results: () => request<ResultRow[]>("/api/admin/results", {}, true),
+    logs: (q = "", limit = 100) =>
+      request<LogEvent[]>(`/api/admin/logs?q=${encodeURIComponent(q)}&limit=${limit}`, {}, true),
     searchVoters: (q: string, limit = 20, offset = 0) =>
       request<Paged<Voter>>(
         `/api/admin/voters?q=${encodeURIComponent(q)}&limit=${limit}&offset=${offset}`,
