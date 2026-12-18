@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"voting/service/internal/config"
+	"voting/service/internal/eventlog"
 	"voting/service/internal/flusher"
 	"voting/service/internal/store"
 )
@@ -16,13 +17,14 @@ import (
 type API struct {
 	Pool    *pgxpool.Pool
 	Store   *store.Store
+	Logs    *eventlog.Log
 	Flusher *flusher.Flusher
 	Cfg     config.Config
 	secret  []byte
 }
 
-func New(pool *pgxpool.Pool, st *store.Store, fl *flusher.Flusher, cfg config.Config) *API {
-	return &API{Pool: pool, Store: st, Flusher: fl, Cfg: cfg, secret: []byte(cfg.SessionSecret)}
+func New(pool *pgxpool.Pool, st *store.Store, logs *eventlog.Log, fl *flusher.Flusher, cfg config.Config) *API {
+	return &API{Pool: pool, Store: st, Logs: logs, Flusher: fl, Cfg: cfg, secret: []byte(cfg.SessionSecret)}
 }
 
 func (a *API) Routes() http.Handler {
@@ -65,6 +67,12 @@ func (a *API) Routes() http.Handler {
 	mux.HandleFunc("DELETE /api/admin/candidates/{id}", rateLimit(generalLimiter, a.adminDeleteCandidate))
 	mux.HandleFunc("POST /api/admin/upload", rateLimit(generalLimiter, a.adminUpload))
 	mux.HandleFunc("POST /api/admin/flush", rateLimit(generalLimiter, a.adminFlush))
+	mux.HandleFunc("POST /api/admin/voters/reload", rateLimit(generalLimiter, a.adminReloadVoters))
+	mux.HandleFunc("GET /api/admin/activity", rateLimit(generalLimiter, a.adminActivity))
+	mux.HandleFunc("GET /api/admin/logs", rateLimit(generalLimiter, a.adminLogs))
+	// WebSocket stream: auth is validated inside the handler (browser WS can't send
+	// headers) and it is NOT wrapped in CORS/logging so the connection can hijack.
+	mux.HandleFunc("GET /api/admin/logs/ws", a.adminLogsWS)
 	mux.HandleFunc("GET /api/admin/results", rateLimit(generalLimiter, a.adminResults))
 	mux.HandleFunc("GET /api/admin/voters", rateLimit(generalLimiter, a.adminSearchVoters))
 	mux.HandleFunc("GET /api/admin/voters/{id}/votes", rateLimit(generalLimiter, a.adminVoterVotes))
@@ -74,7 +82,12 @@ func (a *API) Routes() http.Handler {
 	// Static uploads
 	mux.Handle("GET /uploads/", http.StripPrefix("/uploads/", http.FileServer(http.Dir(a.Cfg.UploadDir))))
 
-	return a.withCORS(a.withLogging(mux))
+	// WS routes must reach the raw ResponseWriter (needs Hijacker); everything else
+	// goes through CORS + logging.
+	outer := http.NewServeMux()
+	outer.HandleFunc("GET /api/admin/logs/ws", a.adminLogsWS)
+	outer.Handle("/", a.withCORS(a.withLogging(mux)))
+	return outer
 }
 
 // ---- helpers ----

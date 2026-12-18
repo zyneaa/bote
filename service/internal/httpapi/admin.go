@@ -50,6 +50,7 @@ func (a *API) adminLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	tok := a.newToken(KindAdmin, username, a.Cfg.AdminSessionTTL)
 	http.SetCookie(w, &http.Cookie{Name: "session", Value: tok, Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode})
+	a.logAdmin(username, "signed in")
 	writeJSON(w, 200, map[string]string{"token": tok, "username": username})
 }
 
@@ -100,6 +101,7 @@ func (a *API) adminSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	// Refresh in-memory state immediately so no restart or next tick is needed.
 	a.Store.SetAllowChanges(*req.AllowVoteChanges)
+	a.logAdmin(usernameOf(r, a), "voting "+map[bool]string{true: "opened", false: "closed"}[*req.AllowVoteChanges])
 	writeJSON(w, 200, map[string]bool{"allow_vote_changes": *req.AllowVoteChanges})
 }
 
@@ -139,6 +141,7 @@ func (a *API) adminCreatePerf(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.Store.SetPerformance(p) // cache hook: new performance votable immediately
+	a.logAdmin(usernameOf(r, a), "added performance: "+p.Name)
 	writeJSON(w, 201, p)
 }
 
@@ -172,6 +175,7 @@ func (a *API) adminUpdatePerf(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.Store.SetPerformance(p)
+	a.logAdmin(usernameOf(r, a), "updated performance: "+p.Name)
 	writeJSON(w, 200, p)
 }
 
@@ -203,11 +207,13 @@ func (a *API) adminDeletePerf(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.Store.RemovePerformance(id)
+	a.logAdmin(usernameOf(r, a), "deleted performance "+id)
 	// Reload so any in-memory choices for this performance are dropped from tallies.
 	if err := a.Store.LoadAll(r.Context(), a.Pool); err != nil {
 		writeErr(w, 500, "cache refresh failed")
 		return
 	}
+	a.logAdmin(usernameOf(r, a), "deleted voter "+id)
 	writeJSON(w, 200, map[string]string{"status": "deleted"})
 }
 
@@ -283,6 +289,7 @@ func (a *API) adminSearchVoters(w http.ResponseWriter, r *http.Request) {
 		Name      string    `json:"name"`
 		NRC       string    `json:"nrc"`
 		CreatedAt time.Time `json:"created_at"`
+		VoterHash string    `json:"voter_hash"`
 	}
 	out := []voter{}
 	for rows.Next() {
@@ -291,6 +298,8 @@ func (a *API) adminSearchVoters(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, 500, "db error")
 			return
 		}
+		// Same keyed hash used by the cache and stored on votes.
+		v.VoterHash = a.Store.HashVoter(v.StudentID, v.NRC)
 		out = append(out, v)
 	}
 	writeJSON(w, 200, map[string]any{
@@ -409,6 +418,7 @@ func (a *API) adminCreateVoter(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, "cache refresh failed")
 		return
 	}
+	a.logAdmin(usernameOf(r, a), "added voter: "+id+" "+name)
 	writeJSON(w, 201, map[string]string{"status": "created"})
 }
 
@@ -491,4 +501,58 @@ func maxInt(a, b int) int {
 		return a
 	}
 	return b
+}
+
+// adminReloadVoters re-reads all valid (student_id, nrc) pairs and recomputes the
+// in-memory voter_hash index. Use after bulk-loading students outside the app.
+func (a *API) adminReloadVoters(w http.ResponseWriter, r *http.Request) {
+	if _, ok := a.requireKind(w, r, KindAdmin); !ok {
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	defer cancel()
+	if err := a.Store.LoadAll(ctx, a.Pool); err != nil {
+		writeErr(w, 500, "reload failed: "+err.Error())
+		return
+	}
+	var students int64
+	_ = a.Pool.QueryRow(ctx, `SELECT COUNT(*) FROM students`).Scan(&students)
+	a.logAdmin(usernameOf(r, a), "reloaded voter hashes")
+	writeJSON(w, 200, map[string]any{"reloaded": students, "at": time.Now()})
+}
+
+// adminActivity returns vote counts bucketed over time (from persisted votes),
+// for the voting-speed chart. bucket is in seconds (default 300).
+func (a *API) adminActivity(w http.ResponseWriter, r *http.Request) {
+	if _, ok := a.requireKind(w, r, KindAdmin); !ok {
+		return
+	}
+	bucket := clampInt(atoiOr(r.URL.Query().Get("bucket"), 300), 10, 86400)
+	mins := clampInt(atoiOr(r.URL.Query().Get("minutes"), 60), 1, 60*24*7)
+
+	rows, err := a.Pool.Query(r.Context(),
+		`SELECT to_timestamp(floor(extract(epoch from updated_at) / $1) * $1) AS t,
+		        COUNT(*)::bigint
+		 FROM votes
+		 WHERE updated_at >= now() - make_interval(mins => $2)
+		 GROUP BY 1 ORDER BY 1`, bucket, mins)
+	if err != nil {
+		writeErr(w, 500, "db error")
+		return
+	}
+	defer rows.Close()
+	type point struct {
+		T     time.Time `json:"t"`
+		Votes int64     `json:"votes"`
+	}
+	out := []point{}
+	for rows.Next() {
+		var p point
+		if err := rows.Scan(&p.T, &p.Votes); err != nil {
+			writeErr(w, 500, "db error")
+			return
+		}
+		out = append(out, p)
+	}
+	writeJSON(w, 200, map[string]any{"bucket": bucket, "minutes": mins, "points": out})
 }

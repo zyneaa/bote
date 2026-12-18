@@ -5,15 +5,10 @@
 :8443 {
 	tls /certs/cert.pem /certs/key.pem
 
-	encode gzip
-
-	handle /api/* {
-		reverse_proxy service:8080
-	}
-
-	handle {
-		reverse_proxy client:80
-	}
+	# Single reverse proxy; Caddy transparently upgrades WebSockets.
+	# No `encode` here on purpose: response compression breaks hijacked WS conns.
+	reverse_proxy /api/* service:8080
+	reverse_proxy client:80
 
 	header {
 		Referrer-Policy strict-origin-when-cross-origin

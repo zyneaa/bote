@@ -13,6 +13,7 @@ import (
 
 	"voting/service/internal/config"
 	"voting/service/internal/db"
+	"voting/service/internal/eventlog"
 	"voting/service/internal/flusher"
 	"voting/service/internal/httpapi"
 	"voting/service/internal/store"
@@ -50,10 +51,11 @@ func main() {
 
 	// Background flusher; ctx cancelled on SIGINT/SIGTERM triggers a final flush.
 	flushCtx, stopFlush := context.WithCancel(context.Background())
-	fl := &flusher.Flusher{Pool: pool, Store: st, Interval: cfg.FlushInterval, Log: slog.Default(), Done: make(chan struct{})}
+	logs := eventlog.New()
+	fl := &flusher.Flusher{Pool: pool, Store: st, Logs: logs, Interval: cfg.FlushInterval, Log: slog.Default(), Done: make(chan struct{})}
 	go fl.Run(flushCtx)
 
-	api := httpapi.New(pool, st, fl, cfg)
+	api := httpapi.New(pool, st, logs, fl, cfg)
 	srv := &http.Server{
 		Addr:              cfg.Addr,
 		Handler:           api.Routes(),

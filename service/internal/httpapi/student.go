@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"voting/service/internal/eventlog"
 	"voting/service/internal/store"
 )
 
@@ -95,6 +96,8 @@ func (a *API) vote(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "invalid target_id")
 		return
 	}
+	// Snapshot the previous choice so the log can say "changed".
+	prev := a.Store.Choices(s.Sub)[cat]
 	changed, err := a.Store.CastVote(s.Sub, cat, target)
 	if err != nil {
 		code := http.StatusBadRequest
@@ -104,11 +107,56 @@ func (a *API) vote(w http.ResponseWriter, r *http.Request) {
 		case errors.Is(err, store.ErrNoVoter):
 			code = http.StatusUnauthorized
 		}
+		a.logVote(eventlog.KindReject, s.Sub, "rejected: "+err.Error(), cat, target)
 		writeErr(w, code, err.Error())
 		return
+	}
+	switch {
+	case !changed:
+		a.logVote(eventlog.KindNoOp, s.Sub, "no-op", cat, target)
+	case prev != "":
+		a.logVote(eventlog.KindChange, s.Sub, "changed from "+a.targetName(cat, prev), cat, target)
+	default:
+		a.logVote(eventlog.KindVote, s.Sub, "voted", cat, target)
 	}
 	writeJSON(w, 200, map[string]any{
 		"changed": changed,
 		"choices": a.Store.Choices(s.Sub),
+	})
+}
+
+// targetName resolves a candidate/performance id to a readable name from cache.
+func (a *API) targetName(cat store.Category, id string) string {
+	_, perfs, cands := a.Store.State()
+	if cat == store.PerformanceCat {
+		for _, p := range perfs {
+			if p.ID == id {
+				return p.Name
+			}
+		}
+		return id
+	}
+	for _, c := range cands {
+		if c.ID == id && c.Category == cat {
+			return c.Name
+		}
+	}
+	return id
+}
+
+// logVote records a voting event (non-blocking; persisted on next flush).
+func (a *API) logVote(kind eventlog.Kind, hash, verb string, cat store.Category, target string) {
+	if a.Logs == nil {
+		return
+	}
+	name := a.targetName(cat, target)
+	msg := string(cat) + " → " + name + " · " + verb
+	a.Logs.Add(eventlog.Event{
+		Kind:      kind,
+		Message:   msg,
+		Category:  string(cat),
+		TargetID:  target,
+		VoterHash: hash,
+		Actor:     "student",
 	})
 }

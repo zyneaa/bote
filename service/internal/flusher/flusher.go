@@ -2,12 +2,14 @@ package flusher
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"voting/service/internal/eventlog"
 	"voting/service/internal/store"
 )
 
@@ -17,6 +19,7 @@ type Flusher struct {
 	Store    *store.Store
 	Interval time.Duration
 	Log      *slog.Logger
+	Logs     *eventlog.Log
 	Done     chan struct{} // closed after Run returns (final flush complete)
 	// Trigger asks Run() for an immediate flush; the reply channel carries the result.
 	Trigger chan chan flushResult
@@ -48,13 +51,13 @@ func (f *Flusher) Run(ctx context.Context) {
 	for {
 		select {
 		case <-ctx.Done():
-			f.flush(context.Background()) // final flush on shutdown
+			f.flush(context.Background(), "shutdown") // final flush on shutdown
 			return
 		case reply := <-f.Trigger:
-			n, err := f.flush(ctx)
+			n, err := f.flush(ctx, "manual")
 			reply <- flushResult{Rows: n, Err: err}
 		case <-t.C:
-			f.flush(ctx)
+			f.flush(ctx, "auto")
 		}
 	}
 }
@@ -77,9 +80,13 @@ func (f *Flusher) FlushNow(ctx context.Context) (int, error) {
 }
 
 // flush writes all dirty rows; returns the number written (0 if nothing to do).
-func (f *Flusher) flush(ctx context.Context) (int, error) {
+func (f *Flusher) flush(ctx context.Context, actor string) (int, error) {
 	rows := f.Store.DrainDirty()
-	if len(rows) == 0 {
+	var events []eventlog.Event
+	if f.Logs != nil {
+		events = f.Logs.Drain()
+	}
+	if len(rows) == 0 && len(events) == 0 {
 		return 0, nil
 	}
 
@@ -95,7 +102,21 @@ func (f *Flusher) flush(ctx context.Context) (int, error) {
 	rollback := func(e error) (int, error) {
 		_ = tx.Rollback(ctx)
 		f.Store.Requeue(rows)
+		if f.Logs != nil && len(events) > 0 {
+			f.Logs.Requeue(events)
+		}
 		return 0, e
+	}
+
+	// Event log rows are written in the SAME transaction (one batch per interval).
+	for _, ev := range events {
+		if _, err := tx.Exec(ctx,
+			`INSERT INTO event_log (at, kind, message, category, target_id, voter_hash, actor)
+			 VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+			ev.At, string(ev.Kind), ev.Message, ev.Category, ev.TargetID, ev.VoterHash, ev.Actor); err != nil {
+			f.Log.Error("flush log failed", "err", err)
+			return rollback(err)
+		}
 	}
 
 	for _, r := range rows {
@@ -125,9 +146,17 @@ func (f *Flusher) flush(ctx context.Context) (int, error) {
 	if err := tx.Commit(ctx); err != nil {
 		f.Log.Error("flush commit failed", "err", err)
 		f.Store.Requeue(rows)
+		if f.Logs != nil && len(events) > 0 {
+			f.Logs.Requeue(events)
+		}
 		return 0, err
 	}
-	f.Log.Info("flushed votes", "rows", len(rows), "categories", len(touched))
+	// Record the flush itself (streamed live, persisted next cycle).
+	if f.Logs != nil {
+		msg := fmt.Sprintf("%s db push · %d vote%s · %d log%s", actor, len(rows), plural(len(rows)), len(events), plural(len(events)))
+		f.Logs.Add(eventlog.Event{Kind: eventlog.KindFlush, Message: msg, Actor: actor})
+	}
+	f.Log.Info("flushed votes", "rows", len(rows), "categories", len(touched), "events", len(events))
 	return len(rows), nil
 }
 
@@ -138,4 +167,11 @@ func recount(ctx context.Context, tx pgx.Tx, cat store.Category) error {
 		 ON CONFLICT (category, target_id) DO UPDATE SET votes=EXCLUDED.votes`,
 		string(cat))
 	return err
+}
+
+func plural(n int) string {
+	if n == 1 {
+		return ""
+	}
+	return "s"
 }
