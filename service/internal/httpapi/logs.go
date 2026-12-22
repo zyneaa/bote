@@ -78,7 +78,7 @@ func (a *API) adminLogsWS(w http.ResponseWriter, r *http.Request) {
 	ch, unsub := a.Logs.Subscribe()
 	defer unsub()
 
-	// Keepalive ping so intermediaries (Caddy/nginx) don't drop the socket.
+	// Keepalive ping so intermediaries (nginx) don't drop the socket.
 	go func() {
 		t := time.NewTicker(30 * time.Second)
 		defer t.Stop()

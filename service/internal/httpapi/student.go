@@ -29,11 +29,18 @@ func (a *API) scan(w http.ResponseWriter, r *http.Request) {
 	var rawID, rawNRC string
 	if strings.TrimSpace(req.Raw) != "" {
 		parts := strings.Split(req.Raw, ";")
-		if len(parts) < 3 {
-			writeErr(w, 400, "invalid card format, expected id;name;nrc")
-			return
+		switch len(parts) {
+		case 2:
+			// QR ticket form: "id;nrc"
+			rawID, rawNRC = parts[0], parts[1]
+		default:
+			if len(parts) < 3 {
+				writeErr(w, 400, "invalid card format, expected id;nrc or id;name;nrc")
+				return
+			}
+			// Printed card form: "id;name;nrc"
+			rawID, rawNRC = parts[0], parts[2]
 		}
-		rawID, rawNRC = parts[0], parts[2]
 	} else {
 		rawID, rawNRC = req.StudentID, req.NRC
 	}

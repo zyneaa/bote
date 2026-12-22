@@ -49,6 +49,9 @@ func (a *API) Routes() http.Handler {
 	// Public state
 	mux.HandleFunc("GET /api/state", rateLimit(generalLimiter, a.publicState))
 
+	// Public showcase (display-only: projects, e-sports, standings)
+	mux.HandleFunc("GET /api/showcase", rateLimit(generalLimiter, a.showcaseState))
+
 	// Student
 	mux.HandleFunc("POST /api/auth/scan", rateLimit(scanLimiter, a.scan))
 	mux.HandleFunc("GET /api/me", rateLimit(generalLimiter, a.me))
@@ -65,6 +68,26 @@ func (a *API) Routes() http.Handler {
 	mux.HandleFunc("POST /api/admin/candidates", rateLimit(generalLimiter, a.adminCreateCandidate))
 	mux.HandleFunc("PUT /api/admin/candidates/{id}", rateLimit(generalLimiter, a.adminUpdateCandidate))
 	mux.HandleFunc("DELETE /api/admin/candidates/{id}", rateLimit(generalLimiter, a.adminDeleteCandidate))
+	mux.HandleFunc("POST /api/admin/projects", rateLimit(generalLimiter, a.adminCreateProject))
+	mux.HandleFunc("PUT /api/admin/projects/{id}", rateLimit(generalLimiter, a.adminUpdateProject))
+	mux.HandleFunc("DELETE /api/admin/projects/{id}", rateLimit(generalLimiter, a.adminDeleteProject))
+	mux.HandleFunc("POST /api/admin/teams", rateLimit(generalLimiter, a.adminCreateTeam))
+	mux.HandleFunc("PUT /api/admin/teams/{id}", rateLimit(generalLimiter, a.adminUpdateTeam))
+	mux.HandleFunc("DELETE /api/admin/teams/{id}", rateLimit(generalLimiter, a.adminDeleteTeam))
+	mux.HandleFunc("POST /api/admin/standings", rateLimit(generalLimiter, a.adminCreateStanding))
+	mux.HandleFunc("PUT /api/admin/standings/{id}", rateLimit(generalLimiter, a.adminUpdateStanding))
+	mux.HandleFunc("DELETE /api/admin/standings/{id}", rateLimit(generalLimiter, a.adminDeleteStanding))
+	mux.HandleFunc("POST /api/admin/brackets", rateLimit(generalLimiter, a.adminCreateBracket))
+	mux.HandleFunc("PUT /api/admin/brackets/{id}", rateLimit(generalLimiter, a.adminUpdateBracket))
+	mux.HandleFunc("DELETE /api/admin/brackets/{id}", rateLimit(generalLimiter, a.adminDeleteBracket))
+	mux.HandleFunc("POST /api/admin/credits", rateLimit(generalLimiter, a.adminCreateCredit))
+	mux.HandleFunc("PUT /api/admin/credits/{id}", rateLimit(generalLimiter, a.adminUpdateCredit))
+	mux.HandleFunc("DELETE /api/admin/credits/{id}", rateLimit(generalLimiter, a.adminDeleteCredit))
+	mux.HandleFunc("GET /api/admin/admins", rateLimit(generalLimiter, a.adminListAdmins))
+	mux.HandleFunc("POST /api/admin/admins", rateLimit(generalLimiter, a.adminCreateAdmin))
+	mux.HandleFunc("PUT /api/admin/admins/{username}", rateLimit(generalLimiter, a.adminUpdateAdmin))
+	mux.HandleFunc("DELETE /api/admin/admins/{username}", rateLimit(generalLimiter, a.adminDeleteAdmin))
+	mux.HandleFunc("POST /api/admin/purge/{resource}", rateLimit(generalLimiter, a.adminPurge))
 	mux.HandleFunc("POST /api/admin/upload", rateLimit(generalLimiter, a.adminUpload))
 	mux.HandleFunc("POST /api/admin/flush", rateLimit(generalLimiter, a.adminFlush))
 	mux.HandleFunc("POST /api/admin/voters/reload", rateLimit(generalLimiter, a.adminReloadVoters))
@@ -77,6 +100,7 @@ func (a *API) Routes() http.Handler {
 	mux.HandleFunc("GET /api/admin/voters", rateLimit(generalLimiter, a.adminSearchVoters))
 	mux.HandleFunc("GET /api/admin/voters/{id}/votes", rateLimit(generalLimiter, a.adminVoterVotes))
 	mux.HandleFunc("POST /api/admin/voters", rateLimit(generalLimiter, a.adminCreateVoter))
+	mux.HandleFunc("POST /api/admin/voters/batch", rateLimit(generalLimiter, a.adminBatchVoters))
 	mux.HandleFunc("DELETE /api/admin/voters/{id}", rateLimit(generalLimiter, a.adminDeleteVoter))
 
 	// Static uploads

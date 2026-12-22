@@ -1,18 +1,22 @@
 import { AnimatePresence, motion } from "framer-motion";
 import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
-import { AlertTriangle, ArrowRight, Hash, IdCard, KeyRound, Loader2, QrCode } from "lucide-react";
+import { useNavigate, useLocation } from "react-router-dom";
+import { AlertTriangle, ArrowLeft, ArrowRight, Hash, IdCard, KeyRound, Loader2, QrCode } from "lucide-react";
 import { api, session } from "../lib/api";
 import QRScanner from "../components/QRScanner";
 import { Panel, Ticker } from "../components/ui";
 
 type Mode = "qr" | "manual";
 
-/** NRC is compared case/space-insensitively: "9/ PA KA KHA" == "9/pakakha". */
-const normalizeNRC = (v: string) => v.replace(/\s+/g, "").toUpperCase();
+/** Only the serial number part of the NRC is used: the digits after "(N)". */
+const normalizeNRC = (v: string) => {
+  const afterParen = v.includes(")") ? v.slice(v.lastIndexOf(")") + 1) : v;
+  return afterParen.replace(/\D+/g, "");
+};
 
 export default function ScanPage() {
   const nav = useNavigate();
+  const location = useLocation();
   const [mode, setMode] = useState<Mode>("qr");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -29,7 +33,8 @@ export default function ScanPage() {
     try {
       const res = await p;
       session.setVoter(res.token);
-      nav("/vote");
+      const from = (location.state as { from?: string } | null)?.from;
+      nav(from || "/vote", { replace: true });
     } catch (e) {
       setError((e as Error).message);
       setBusy(false);
@@ -53,6 +58,15 @@ export default function ScanPage() {
     <div className="flex min-h-[100dvh] flex-col">
       <Ticker text="FRESHER WELCOME 2K26 · CAST YOUR VOTE · SECURE ID AUTH" />
 
+      <div className="mx-auto w-full max-w-md px-4 pt-4 sm:px-6 sm:pt-6">
+        <button
+          onClick={() => nav("/", { state: undefined })}
+          className="flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-[0.15em] text-fg/50 hover:text-fg"
+        >
+          <ArrowLeft className="h-3.5 w-3.5" /> Back
+        </button>
+      </div>
+
       <div className="flex flex-1 items-center justify-center p-4 sm:p-6">
         <motion.div
           initial={{ y: 16, opacity: 0 }}
@@ -61,19 +75,25 @@ export default function ScanPage() {
           className="w-full max-w-md"
         >
           {/* Masthead */}
-          <div className="mb-6 border-3 border-white/80 bg-black p-4">
-            <h1 className="mt-3 text-3xl font-extrabold uppercase leading-none tracking-tight sm:text-4xl">
-              FRESHER
-              <br />
-              WELCOME<span className="text-acid">.</span>
-            </h1>
-            <p className="mt-2 text-xs uppercase tracking-[0.2em] text-white/50">
-              authenticate to begin voting
+          <div className="mb-6 border-3 border-fg bg-fg p-4 text-white">
+            <div className="flex items-stretch gap-4">
+              <img src="/logo.png" alt="University logo" className="h-16 w-16 shrink-0 self-stretch object-contain sm:h-20 sm:w-20" />
+              <div className="flex flex-1 flex-col justify-center gap-1.5">
+                <h1 className="text-xl font-extrabold uppercase leading-none tracking-tight text-white sm:text-2xl">
+                  FRESHER WELCOME<span className="text-white">.</span>
+                </h1>
+                <p className="text-xs font-bold uppercase tracking-[0.2em] text-white">
+                  2026-2027
+                </p>
+              </div>
+            </div>
+            <p className="mt-2 text-xs uppercase tracking-[0.2em] text-white/70">
+              university of computer studies, mandalay
             </p>
           </div>
 
           {/* Mode switch */}
-          <div className="mb-3 grid grid-cols-2 gap-0 border-3 border-white/80">
+          <div className="mb-3 grid grid-cols-2 gap-0 border-3 border-fg">
             {([
               ["qr", "SCAN QR", QrCode],
               ["manual", "MANUAL", KeyRound],
@@ -86,9 +106,9 @@ export default function ScanPage() {
                 }}
                 className={`flex items-center justify-center gap-2 py-3 text-xs font-extrabold uppercase tracking-[0.2em] transition ${
                   mode === m
-                    ? "bg-acid text-black"
-                    : "bg-black text-white/50 hover:bg-white/5"
-                } ${m === "qr" ? "border-r-3 border-white/80" : ""}`}
+                    ? "bg-acid text-fg"
+                    : "bg-base text-fg/50 hover:bg-fg/5"
+                } ${m === "qr" ? "border-r-3 border-fg" : ""}`}
               >
                 <Icon className="h-4 w-4" /> {label}
               </button>
@@ -100,7 +120,7 @@ export default function ScanPage() {
               {mode === "qr" ? (
                 <motion.div key="qr" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
                   <QRScanner onResult={onScanned} disabled={busy} />
-                  <p className="mt-3 text-center text-[10px] uppercase tracking-[0.2em] text-white/40">
+                  <p className="mt-3 text-center text-[10px] uppercase tracking-[0.2em] text-fg">
                     point camera at the qr on your id card
                   </p>
                 </motion.div>
@@ -114,7 +134,7 @@ export default function ScanPage() {
                   className="space-y-4"
                 >
                   <label className="block">
-                    <span className="mb-1.5 flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.25em] text-acid">
+                    <span className="mb-1.5 flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.25em] text-fg">
                       <IdCard className="h-3.5 w-3.5" /> Student ID
                     </span>
                     <input
@@ -124,25 +144,28 @@ export default function ScanPage() {
                       inputMode="numeric"
                       autoComplete="off"
                       autoFocus
-                      className="w-full border-3 border-white/80 bg-black px-3 py-3 text-lg font-bold outline-none placeholder:text-white/20 focus:border-acid focus:shadow-hard-acid"
+                      className="w-full border-3 border-fg bg-base px-3 py-3 text-base text-fg outline-none transition-[box-shadow,border-color] duration-150 ease-out placeholder:text-fg/20 focus:border-acid focus:shadow-hard-acid"
                     />
                   </label>
                   <label className="block">
-                    <span className="mb-1.5 flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.25em] text-acid">
-                      <Hash className="h-3.5 w-3.5" /> NRC
+                    <span className="mb-1.5 flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.25em] text-fg">
+                      <Hash className="h-3.5 w-3.5" /> NRC number
                     </span>
                     <input
                       value={nrc}
-                      onChange={(e) => setNrc(e.target.value)}
+                      onChange={(e) => setNrc(normalizeNRC(e.target.value))}
+                      type="text"
+                      inputMode="numeric"
+                      pattern="[0-9]*"
                       placeholder="Enter NRC number"
                       autoComplete="off"
                       spellCheck={false}
-                      className="w-full border-3 border-white/80 bg-black px-3 py-3 font-mono text-base outline-none placeholder:text-white/20 focus:border-acid focus:shadow-hard-acid"
+                      className="w-full border-3 border-fg bg-base px-3 py-3 font-mono text-base text-fg outline-none transition-[box-shadow,border-color] duration-150 ease-out placeholder:text-fg/20 focus:border-acid focus:shadow-hard-acid"
                     />
                   </label>
                   <button
                     disabled={busy || !id.replace(/\s+/g, "") || !normalizeNRC(nrc)}
-                    className="flex w-full items-center justify-center gap-2 border-3 border-black bg-acid py-3 text-sm font-extrabold uppercase tracking-[0.2em] text-black shadow-hard-white transition active:translate-x-0.5 active:translate-y-0.5 active:shadow-none disabled:opacity-40"
+                    className="flex w-full items-center justify-center gap-2 border-3 border-fg bg-acid py-3 text-sm font-extrabold uppercase tracking-[0.2em] text-fg shadow-hard-white transition active:translate-x-0.5 active:translate-y-0.5 active:shadow-none disabled:opacity-40"
                   >
                     {busy ? <Loader2 className="h-5 w-5 animate-spin" /> : <ArrowRight className="h-5 w-5" />}
                     {busy ? "VERIFYING" : "AUTHENTICATE"}
@@ -162,7 +185,7 @@ export default function ScanPage() {
             )}
           </Panel>
 
-          <p className="mt-4 text-center text-[10px] uppercase tracking-[0.25em] text-white/25">
+          <p className="mt-4 text-center text-[10px] uppercase tracking-[0.25em] text-fg">
             only student id + nrc are used
           </p>
         </motion.div>

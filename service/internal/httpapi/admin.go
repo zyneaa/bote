@@ -71,6 +71,11 @@ func (a *API) adminOverview(w http.ResponseWriter, r *http.Request) {
 		"allow_vote_changes": allow,
 		"performances":       perfs,
 		"candidates":         cands,
+		"projects":           a.Store.Projects(),
+		"esports_teams":      a.Store.EsportsTeams(),
+		"standings":          a.Store.Standings(),
+		"brackets":           a.Store.Brackets(),
+		"credits":            a.Store.Credits(),
 		"students":           students,
 		"votes":              votes,
 	})
@@ -422,6 +427,119 @@ func (a *API) adminCreateVoter(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 201, map[string]string{"status": "created"})
 }
 
+// batchVoterReq describes a contiguous run of generated credentials:
+// IDs are prefix + zero-padded index, NRCs are zero-padded index too.
+type batchVoterReq struct {
+	Action    string `json:"action"` // "add" | "delete"
+	Prefix    string `json:"prefix"` // e.g. "MKPT"
+	From      int    `json:"from"`   // inclusive start index (0)
+	To        int    `json:"to"`     // inclusive end index (200)
+	IDDigits  int    `json:"id_digits"`
+	NRCStart  int    `json:"nrc_start"` // value used for the first row's NRC
+	NRCDigits int    `json:"nrc_digits"`
+	NameFmt   string `json:"name_fmt"` // optional; "full" -> uses the generated ID as the name
+}
+
+// adminBatchVoters creates or deletes a contiguous range of student logins in
+// one request. The range is bounded so a single call can't run away.
+func (a *API) adminBatchVoters(w http.ResponseWriter, r *http.Request) {
+	if _, ok := a.requireKind(w, r, KindAdmin); !ok {
+		return
+	}
+	var req batchVoterReq
+	if err := decode(r, &req); err != nil {
+		writeErr(w, 400, "bad request")
+		return
+	}
+	action := strings.ToLower(strings.TrimSpace(req.Action))
+	if action != "add" && action != "delete" {
+		writeErr(w, 400, "action must be add or delete")
+		return
+	}
+	prefix, err := validateText(req.Prefix, "prefix", 16)
+	if err != nil {
+		writeErr(w, 400, err.Error())
+		return
+	}
+	for _, r := range prefix {
+		if !(r >= '0' && r <= '9') && !(r >= 'A' && r <= 'Z') && !(r >= 'a' && r <= 'z') && r != '-' && r != '_' {
+			writeErr(w, 400, "prefix: invalid characters")
+			return
+		}
+	}
+	if req.From < 0 || req.To < req.From {
+		writeErr(w, 400, "invalid range")
+		return
+	}
+	if req.To-req.From+1 > 2000 {
+		writeErr(w, 400, "range too large (max 2000)")
+		return
+	}
+	idDigits := clampInt(req.IDDigits, 1, 12)
+	nrcDigits := clampInt(req.NRCDigits, 1, 12)
+	if req.NRCStart < 0 {
+		req.NRCStart = 0
+	}
+
+	// Build the concrete id/nrc pairs for the range.
+	type pair struct{ id, nrc string }
+	pairs := make([]pair, 0, req.To-req.From+1)
+	for i := req.From; i <= req.To; i++ {
+		id := prefix + padInt(i, idDigits)
+		nrc := padInt(req.NRCStart+i-req.From, nrcDigits)
+		pairs = append(pairs, pair{id: id, nrc: nrc})
+	}
+
+	ctx := r.Context()
+	var affected int64
+	tx, err := a.Pool.Begin(ctx)
+	if err != nil {
+		writeErr(w, 500, "db error")
+		return
+	}
+	defer tx.Rollback(ctx)
+
+	if action == "add" {
+		for _, p := range pairs {
+			name := strings.ToUpper(p.id)
+			if _, err := tx.Exec(ctx,
+				`INSERT INTO students (student_id, name, nrc) VALUES ($1,$2,$3)
+				 ON CONFLICT (student_id) DO UPDATE SET name=EXCLUDED.name, nrc=EXCLUDED.nrc`,
+				p.id, name, p.nrc); err != nil {
+				writeErr(w, 500, "db error")
+				return
+			}
+			affected++
+		}
+	} else {
+		// Delete votes first (keyed by hash), then the students.
+		for _, p := range pairs {
+			hash := a.Store.HashVoter(p.id, p.nrc)
+			if _, err := tx.Exec(ctx, `DELETE FROM votes WHERE voter_hash=$1`, hash); err != nil {
+				writeErr(w, 500, "db error")
+				return
+			}
+			ct, err := tx.Exec(ctx, `DELETE FROM students WHERE student_id=$1`, p.id)
+			if err != nil {
+				writeErr(w, 500, "db error")
+				return
+			}
+			affected += ct.RowsAffected()
+		}
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		writeErr(w, 500, "db error")
+		return
+	}
+	if err := a.Store.LoadAll(ctx, a.Pool); err != nil {
+		writeErr(w, 500, "cache refresh failed")
+		return
+	}
+	a.logAdmin(usernameOf(r, a), action+" batch voters: "+pairs[0].id+".."+pairs[len(pairs)-1].id)
+	writeJSON(w, 200, map[string]any{"action": action, "affected": affected})
+}
+
 func (a *API) adminDeleteVoter(w http.ResponseWriter, r *http.Request) {
 	if _, ok := a.requireKind(w, r, KindAdmin); !ok {
 		return
@@ -501,6 +619,15 @@ func maxInt(a, b int) int {
 		return a
 	}
 	return b
+}
+
+// padInt renders n zero-padded to at least width digits (extra digits kept).
+func padInt(n, width int) string {
+	s := strconv.Itoa(n)
+	for len(s) < width {
+		s = "0" + s
+	}
+	return s
 }
 
 // adminReloadVoters re-reads all valid (student_id, nrc) pairs and recomputes the

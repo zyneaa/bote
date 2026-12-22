@@ -1,9 +1,10 @@
-export type Category = "KING" | "QUEEN" | "PRINCE" | "PRINCESS" | "PERFORMANCE";
+export type Category = "KING" | "QUEEN" | "PRINCE" | "PRINCESS" | "SINGER" | "PERFORMANCE";
 
 export interface Candidate {
   id: string;
   category: Category;
   name: string;
+  song: string;
   photo: string;
   active: boolean;
   sort_order: number;
@@ -24,7 +25,23 @@ export interface PublicState {
   categories: Category[];
   performances: Performance[];
   candidates: Candidate[];
+  credits: Credit[];
   server_time: string;
+}
+
+export interface Credit {
+  id: string;
+  name: string;
+  semester: string;
+  job_title: string;
+  sort_order: number;
+  created_at: string;
+}
+
+export interface AdminUser {
+  username: string;
+  created_at: string;
+  updated_at: string;
 }
 
 export interface Choices {
@@ -93,8 +110,100 @@ export interface AdminOverview {
   allow_vote_changes: boolean;
   performances: Performance[];
   candidates: Candidate[];
+  projects: Project[];
+  esports_teams: EsportsTeam[];
+  standings: Standing[];
+  brackets: EsportsBracket[];
+  credits: Credit[];
   students: number;
   votes: number;
+}
+
+export interface Project {
+  id: string;
+  name: string;
+  cover_photo: string;
+  description: string;
+  team: string;
+  members: string;
+  photos: string[];
+  active: boolean;
+  sort_order: number;
+  created_at: string;
+}
+
+export interface EsportsPlayer {
+  name: string;
+  real_name: string;
+  role: string;
+}
+
+export interface EsportsTeam {
+  id: string;
+  name: string;
+  logo: string;
+  game: string;
+  members: string;
+  roster_photo: string;
+  won: number;
+  lost: number;
+  points: number;
+  commander: string;
+  game_number: string;
+  semester: string;
+  role: string;
+  real_name: string;
+  players: EsportsPlayer[];
+  league: string;
+  active: boolean;
+  sort_order: number;
+  created_at: string;
+}
+
+export interface Standing {
+  id: string;
+  rank: number;
+  team: string;
+  game: string;
+  stage: string;
+  played: number;
+  won: number;
+  lost: number;
+  points: number;
+  game1: number;
+  game2: number;
+  game3: number;
+  sort_order: number;
+}
+
+export interface EsportsBracket {
+  id: string;
+  game: string;
+  league: string;
+  side: string;
+  round: number;
+  slot: number;
+  team_a: string;
+  team_b: string;
+  score_a: number;
+  score_b: number;
+  created_at: string;
+}
+
+/** Fixed e-sports games. Only MLBB is played as teams; the rest are solo. */
+export const ESPORTS_GAMES = [
+  { name: "Mobile Legends: Bang Bang", short: "MLBB", solo: false, logo: "/games/mlbb.png" },
+  { name: "Magic Chess: Go Go", short: "Magic Chess", solo: true, logo: "/games/magic-chess.png" },
+  { name: "eFootball", short: "eFootball", solo: true, logo: "/games/efootball.svg" },
+] as const;
+
+export type EsportsGame = (typeof ESPORTS_GAMES)[number]["name"];
+
+export interface Showcase {
+  projects: Project[];
+  esports_teams: EsportsTeam[];
+  standings: Standing[];
+  brackets: EsportsBracket[];
 }
 
 const TOKEN_KEY = "voter_token";
@@ -123,6 +232,7 @@ async function request<T>(path: string, opts: RequestInit = {}, admin = false): 
 
 export const api = {
   state: () => request<PublicState>("/api/state"),
+  showcase: () => request<Showcase>("/api/showcase"),
 
   scan: (raw: string) =>
     request<ScanResponse>("/api/auth/scan", { method: "POST", body: JSON.stringify({ raw }) }),
@@ -162,12 +272,63 @@ export const api = {
     deletePerf: (id: string) =>
       request(`/api/admin/performances/${id}`, { method: "DELETE" }, true),
 
-    createCandidate: (c: { category: Category; name: string; photo: string }) =>
+    createCandidate: (c: { category: Category; name: string; song?: string; photo: string; sort_order?: number }) =>
       request<Candidate>("/api/admin/candidates", { method: "POST", body: JSON.stringify(c) }, true),
-    updateCandidate: (id: string, patch: Partial<Pick<Candidate, "name" | "photo" | "active" | "sort_order">>) =>
+    updateCandidate: (id: string, patch: Partial<Pick<Candidate, "name" | "song" | "photo" | "active" | "sort_order">>) =>
       request<Candidate>(`/api/admin/candidates/${id}`, { method: "PUT", body: JSON.stringify(patch) }, true),
     deleteCandidate: (id: string, category: Category) =>
       request(`/api/admin/candidates/${id}?category=${category}`, { method: "DELETE" }, true),
+
+    createProject: (p: Partial<Project>) =>
+      request<Project>("/api/admin/projects", { method: "POST", body: JSON.stringify(p) }, true),
+    updateProject: (id: string, patch: Partial<Project>) =>
+      request<Project>(`/api/admin/projects/${id}`, { method: "PUT", body: JSON.stringify(patch) }, true),
+    deleteProject: (id: string) =>
+      request(`/api/admin/projects/${id}`, { method: "DELETE" }, true),
+
+    createTeam: (t: Partial<EsportsTeam>) =>
+      request<EsportsTeam>("/api/admin/teams", { method: "POST", body: JSON.stringify(t) }, true),
+    updateTeam: (id: string, patch: Partial<EsportsTeam>) =>
+      request<EsportsTeam>(`/api/admin/teams/${id}`, { method: "PUT", body: JSON.stringify(patch) }, true),
+    deleteTeam: (id: string) =>
+      request(`/api/admin/teams/${id}`, { method: "DELETE" }, true),
+
+    createStanding: (s: Partial<Standing>) =>
+      request<Standing>("/api/admin/standings", { method: "POST", body: JSON.stringify(s) }, true),
+    updateStanding: (id: string, patch: Partial<Standing>) =>
+      request<Standing>(`/api/admin/standings/${id}`, { method: "PUT", body: JSON.stringify(patch) }, true),
+    deleteStanding: (id: string) =>
+      request(`/api/admin/standings/${id}`, { method: "DELETE" }, true),
+
+    createBracket: (b: Partial<EsportsBracket>) =>
+      request<EsportsBracket>("/api/admin/brackets", { method: "POST", body: JSON.stringify(b) }, true),
+    updateBracket: (id: string, patch: Partial<EsportsBracket>) =>
+      request<EsportsBracket>(`/api/admin/brackets/${id}`, { method: "PUT", body: JSON.stringify(patch) }, true),
+    deleteBracket: (id: string) =>
+      request(`/api/admin/brackets/${id}`, { method: "DELETE" }, true),
+
+    createCredit: (c: Partial<Credit>) =>
+      request<Credit>("/api/admin/credits", { method: "POST", body: JSON.stringify(c) }, true),
+    updateCredit: (id: string, patch: Partial<Credit>) =>
+      request<Credit>(`/api/admin/credits/${id}`, { method: "PUT", body: JSON.stringify(patch) }, true),
+    deleteCredit: (id: string) =>
+      request(`/api/admin/credits/${id}`, { method: "DELETE" }, true),
+
+    listAdmins: () => request<{ items: AdminUser[] }>("/api/admin/admins", {}, true),
+    createAdmin: (username: string, password: string) =>
+      request<{ username: string }>("/api/admin/admins", { method: "POST", body: JSON.stringify({ username, password }) }, true),
+    updateAdmin: (username: string, password: string) =>
+      request<{ username: string }>(`/api/admin/admins/${encodeURIComponent(username)}`, { method: "PUT", body: JSON.stringify({ password }) }, true),
+    deleteAdmin: (username: string) =>
+      request(`/api/admin/admins/${encodeURIComponent(username)}`, { method: "DELETE" }, true),
+
+    purge: (resource: string, opts: { category?: string; game?: string } = {}) => {
+      const q = new URLSearchParams();
+      if (opts.category) q.set("category", opts.category);
+      if (opts.game) q.set("game", opts.game);
+      const qs = q.toString();
+      return request<{ status: string }>(`/api/admin/purge/${resource}${qs ? `?${qs}` : ""}`, { method: "POST" }, true);
+    },
 
     upload: async (file: File) => {
       const fd = new FormData();
@@ -201,6 +362,20 @@ export const api = {
       ),
     createVoter: (v: { student_id: string; name: string; nrc: string }) =>
       request("/api/admin/voters", { method: "POST", body: JSON.stringify(v) }, true),
+    batchVoters: (b: {
+      action: "add" | "delete";
+      prefix: string;
+      from: number;
+      to: number;
+      id_digits: number;
+      nrc_start: number;
+      nrc_digits: number;
+    }) =>
+      request<{ action: string; affected: number }>(
+        "/api/admin/voters/batch",
+        { method: "POST", body: JSON.stringify(b) },
+        true,
+      ),
     deleteVoter: (id: string) =>
       request(`/api/admin/voters/${id}`, { method: "DELETE" }, true),
   },
@@ -211,7 +386,8 @@ export const categoryMeta: Record<Category, { label: string }> = {
   QUEEN: { label: "Queen" },
   PRINCE: { label: "Prince" },
   PRINCESS: { label: "Princess" },
+  SINGER: { label: "Singer" },
   PERFORMANCE: { label: "Performance" },
 };
 
-export const ROLE_ORDER: Category[] = ["KING", "QUEEN", "PRINCE", "PRINCESS"];
+export const ROLE_ORDER: Category[] = ["KING", "QUEEN", "PRINCE", "PRINCESS", "SINGER"];

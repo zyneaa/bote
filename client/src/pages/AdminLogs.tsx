@@ -4,13 +4,13 @@ import { DatabaseZap, Loader2, Pause, Play, Search, Shield, User, Vote, X } from
 import { api, logsSocketURL, type LogEvent } from "../lib/api";
 
 const KIND_STYLE: Record<LogEvent["kind"], { label: string; cls: string; icon: typeof Vote }> = {
-  vote: { label: "VOTE", cls: "border-acid text-acid", icon: Vote },
-  change: { label: "CHANGE", cls: "border-cyan text-cyan", icon: Vote },
-  noop: { label: "NOOP", cls: "border-white/30 text-white/40", icon: Vote },
+  vote: { label: "VOTE", cls: "border-acid text-accent", icon: Vote },
+  change: { label: "CHANGE", cls: "border-cyan text-accent", icon: Vote },
+  noop: { label: "NOOP", cls: "border-fg/60 text-fg/40", icon: Vote },
   reject: { label: "REJECT", cls: "border-danger text-danger", icon: X },
   flush: { label: "DB PUSH", cls: "border-magenta text-magenta", icon: DatabaseZap },
-  admin: { label: "ADMIN", cls: "border-white/60 text-white/70", icon: Shield },
-  voter: { label: "VOTER", cls: "border-white/60 text-white/70", icon: User },
+  admin: { label: "ADMIN", cls: "border-fg/90 text-fg/70", icon: Shield },
+  voter: { label: "VOTER", cls: "border-fg/90 text-fg/70", icon: User },
 };
 
 const MAX_ROWS = 400;
@@ -90,40 +90,40 @@ export default function AdminLogs() {
 
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-center gap-2 border-3 border-white/80 bg-black p-2">
-        <span className={`flex items-center gap-1.5 px-2 py-1 text-[9px] font-extrabold uppercase tracking-[0.15em] ${connected ? "bg-acid text-black" : "border-2 border-white/30 text-white/40"}`}>
-          <span className={`h-2 w-2 rounded-full ${connected ? "bg-black" : "bg-white/40"}`} />
+      <div className="flex flex-wrap items-center gap-2 border-3 border-fg bg-base p-2">
+        <span className={`flex items-center gap-1.5 px-2 py-1 text-[9px] font-extrabold uppercase tracking-[0.15em] ${connected ? "bg-acid text-fg" : "border-2 border-fg/60 text-fg/40"}`}>
+          <span className={`h-2 w-2 rounded-full ${connected ? "bg-base" : "bg-fg/40"}`} />
           {connected ? "LIVE" : live ? "CONNECTING" : "PAUSED"}
         </span>
         <button
           onClick={() => setLive((v) => !v)}
-          className="flex items-center gap-1.5 border-3 border-white/40 px-2.5 py-1.5 text-[9px] font-extrabold uppercase tracking-[0.15em] text-white/70 hover:border-white"
+          className="flex items-center gap-1.5 border-3 border-fg/80 px-2.5 py-1.5 text-[9px] font-extrabold uppercase tracking-[0.15em] text-fg/70 hover:border-fg"
         >
           {live ? <Pause className="h-3 w-3" /> : <Play className="h-3 w-3" />}
           {live ? "Pause" : "Resume"}
         </button>
         <div className="relative min-w-0 flex-1">
-          <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-white/30" />
+          <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-fg/30" />
           <input
             value={q}
             onChange={(e) => setQ(e.target.value)}
             placeholder="FILTER NAME / NRC / HASH / CATEGORY"
-            className="w-full border-3 border-white/40 bg-black py-1.5 pl-7 pr-2 text-[10px] font-bold uppercase outline-none placeholder:text-white/20 focus:border-acid"
+            className="w-full border-3 border-fg bg-base py-1.5 pl-7 pr-2 text-[10px] font-bold uppercase outline-none transition-[box-shadow,border-color] placeholder:text-fg/20 focus:border-fg/40 focus:shadow-hard-acid"
           />
         </div>
-        <span className="tabular-nums text-[9px] font-bold uppercase tracking-[0.15em] text-white/40">{filtered.length}</span>
+        <span className="tabular-nums text-[9px] font-bold uppercase tracking-[0.15em] text-fg/40">{filtered.length}</span>
       </div>
 
-      <div className="border-3 border-white/80 bg-black">
+      <div className="border-3 border-fg bg-base">
         {loadingHistory && !events.length && (
           <div className="flex justify-center py-10">
-            <Loader2 className="h-6 w-6 animate-spin text-acid" />
+            <Loader2 className="h-6 w-6 animate-spin" />
           </div>
         )}
         {!loadingHistory && !filtered.length && (
-          <p className="py-10 text-center text-[10px] font-bold uppercase tracking-[0.25em] text-white/30">NO EVENTS</p>
+          <p className="py-10 text-center text-[10px] font-bold uppercase tracking-[0.25em] text-fg/30">NO EVENTS</p>
         )}
-        <ul className="max-h-[65vh] divide-y divide-white/5 overflow-y-auto">
+        <ul className="max-h-[65vh] divide-y divide-fg/5 overflow-y-auto">
           {filtered.map((e, i) => {
             const style = KIND_STYLE[e.kind] ?? KIND_STYLE.admin;
             const Icon = style.icon;
@@ -138,8 +138,8 @@ export default function AdminLogs() {
                   <Icon className="h-2.5 w-2.5" /> {style.label}
                 </span>
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-[11px] font-bold uppercase text-white/80">{e.message}</p>
-                  <p className="truncate font-mono text-[9px] text-white/30">
+                  <p className="break-words text-[11px] font-bold uppercase text-fg/80">{e.message}</p>
+                  <p className="truncate font-mono text-[9px] text-fg/30">
                     {new Date(e.at).toLocaleTimeString()}
                     {e.actor ? ` · ${e.actor}` : ""}
                     {e.voter_hash ? ` · ${e.voter_hash.slice(0, 16)}…` : ""}

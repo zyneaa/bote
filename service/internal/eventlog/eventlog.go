@@ -33,11 +33,11 @@ type Event struct {
 }
 
 type Log struct {
-	mu     sync.Mutex
-	recent []Event // ring of last N for late-joining subscribers
+	mu      sync.Mutex
+	recent  []Event // ring of last N for late-joining subscribers
 	pending []Event // not yet written to DB
-	subs   map[int64]chan Event
-	nextID int64
+	subs    map[int64]chan Event
+	nextID  int64
 }
 
 const recentLimit = 200

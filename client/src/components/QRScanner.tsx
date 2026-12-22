@@ -46,20 +46,20 @@ export default function QRScanner({ onResult, disabled }: { onResult: (raw: stri
   useEffect(() => () => stop(), []);
 
   return (
-    <div className="relative border-3 border-white/80 bg-black">
+    <div className="relative border-3 border-fg bg-base">
       <div className="relative aspect-square w-full overflow-hidden">
         <video ref={videoRef} className="h-full w-full object-cover [filter:contrast(1.15)_saturate(1.3)]" muted playsInline />
 
         {/* Grid overlay */}
-        <div className="pointer-events-none absolute inset-0 opacity-30 [background-image:linear-gradient(rgba(198,255,0,0.5)_1px,transparent_1px),linear-gradient(90deg,rgba(198,255,0,0.5)_1px,transparent_1px)] [background-size:24px_24px]" />
+        <div className="pointer-events-none absolute inset-0 opacity-30 [background-image:linear-gradient(rgba(31,111,150,0.5)_1px,transparent_1px),linear-gradient(90deg,rgba(31,111,150,0.5)_1px,transparent_1px)] [background-size:24px_24px]" />
 
         {!active && !err && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 text-white/60">
-            <Camera className="h-12 w-12 text-acid" strokeWidth={1.5} />
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 text-fg/60">
+            <Camera className="h-12 w-12 text-fg" strokeWidth={1.5} />
             <button
               onClick={start}
               disabled={disabled}
-              className="border-3 border-black bg-acid px-5 py-2.5 text-xs font-extrabold uppercase tracking-[0.2em] text-black shadow-hard-white transition active:translate-x-0.5 active:translate-y-0.5 active:shadow-none disabled:opacity-40"
+              className="border-3 border-fg bg-acid px-5 py-2.5 text-xs font-extrabold uppercase tracking-[0.2em] text-fg shadow-hard-white transition active:translate-x-0.5 active:translate-y-0.5 active:shadow-none disabled:opacity-40"
             >
               Enable Camera
             </button>
@@ -71,16 +71,16 @@ export default function QRScanner({ onResult, disabled }: { onResult: (raw: stri
             {/* Corner brackets + scanning bar */}
             <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
               <div className="relative h-3/5 w-3/5">
-                <span className="absolute -left-1 -top-1 h-6 w-6 border-l-3 border-t-3 border-acid" />
-                <span className="absolute -right-1 -top-1 h-6 w-6 border-r-3 border-t-3 border-acid" />
-                <span className="absolute -bottom-1 -left-1 h-6 w-6 border-b-3 border-l-3 border-acid" />
-                <span className="absolute -bottom-1 -right-1 h-6 w-6 border-b-3 border-r-3 border-acid" />
-                <div className="scanline h-[3px] w-full bg-acid shadow-[0_0_12px_#c6ff00]" />
+                <span className="absolute -left-1 -top-1 h-6 w-6 border-l-3 border-t-3 border-accent" />
+                <span className="absolute -right-1 -top-1 h-6 w-6 border-r-3 border-t-3 border-accent" />
+                <span className="absolute -bottom-1 -left-1 h-6 w-6 border-b-3 border-l-3 border-accent" />
+                <span className="absolute -bottom-1 -right-1 h-6 w-6 border-b-3 border-r-3 border-accent" />
+                <div className="scanline h-[3px] w-full bg-accent shadow-[0_0_12px_#0b1a26]" />
               </div>
             </div>
             <button
               onClick={stop}
-              className="absolute bottom-2 left-1/2 flex -translate-x-1/2 items-center gap-1.5 border-3 border-white/80 bg-black px-4 py-1.5 text-[10px] font-extrabold uppercase tracking-[0.2em] text-white"
+              className="absolute bottom-2 left-1/2 flex -translate-x-1/2 items-center gap-1.5 border-3 border-fg bg-base px-4 py-1.5 text-[10px] font-extrabold uppercase tracking-[0.2em] text-fg"
             >
               <CameraOff className="h-3.5 w-3.5" /> Stop
             </button>
@@ -88,8 +88,8 @@ export default function QRScanner({ onResult, disabled }: { onResult: (raw: stri
         )}
 
         {disabled && active && (
-          <div className="absolute inset-0 flex items-center justify-center bg-black/70">
-            <Loader2 className="h-10 w-10 animate-spin text-acid" />
+          <div className="absolute inset-0 flex items-center justify-center bg-base/70">
+            <Loader2 className="h-10 w-10 animate-spin" />
           </div>
         )}
       </div>

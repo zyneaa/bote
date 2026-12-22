@@ -27,8 +27,8 @@ services:
       VOTER_PEPPER: ${VOTER_PEPPER:-dev-pepper-change-me}
       SESSION_SECRET: ${SESSION_SECRET:-dev-session-secret-change-me}
       FLUSH_INTERVAL_SECONDS: ${FLUSH_INTERVAL_SECONDS:-60}
-      # LAN phones hit the client over http://<lan-ip>:5173 (nginx proxies /api same-origin,
-      # so CORS is not exercised), but include the LAN origins too for direct API calls.
+      # The client container's nginx proxies /api same-origin, so CORS is not
+      # exercised. Kept permissive for direct API calls from other devices.
       CORS_ORIGINS: ${CORS_ORIGINS:-*}
       UPLOAD_DIR: /data/uploads
     ports:
@@ -66,41 +66,6 @@ services:
     command: ["sh", "-c", "chown -R 65532:65532 /data/uploads && chmod 755 /data/uploads"]
     user: "0:0"
 
-  # Generates a self-signed cert (LAN IP in SAN) once, into a shared volume.
-  certgen:
-    image: alpine:3.20
-    restart: "no"
-    environment:
-      LAN_IP: ${LAN_IP:-}
-    volumes:
-      - ./gen-cert.sh:/gen-cert.sh:ro
-      - certs:/certs
-    command: ["sh", "-c", "apk add --no-cache openssl >/dev/null && /bin/sh /gen-cert.sh"]
-
-  # HTTPS terminator for LAN camera access (camera requires a secure context).
-  # Trust the cert once on the phone (see `make ca`). http://<lan-ip>:5173 still
-  # works for manual entry without any trust step.
-  caddy:
-    image: caddy:2-alpine
-    restart: unless-stopped
-    ports:
-      - "8443:8443"
-    volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile:ro
-      - certs:/certs:ro
-      - caddy_data:/data
-      - caddy_config:/config
-    depends_on:
-      certgen:
-        condition: service_completed_successfully
-      client:
-        condition: service_started
-      service:
-        condition: service_started
-
 volumes:
   pgdata-dev:
   uploads:
-  certs:
-  caddy_data:
-  caddy_config:

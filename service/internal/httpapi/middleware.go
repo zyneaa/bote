@@ -88,6 +88,7 @@ func (a *API) publicState(w http.ResponseWriter, r *http.Request) {
 		"categories":         store.Roles,
 		"performances":       perfs,
 		"candidates":         cands,
+		"credits":            a.Store.Credits(),
 		"server_time":        time.Now(),
 	})
 }

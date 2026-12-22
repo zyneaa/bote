@@ -44,12 +44,23 @@ func validStudentID(s string) (string, error) {
 	return s, nil
 }
 
-// validNRC: free-ish but bounded, 3..40 chars.
+// validNRC: only the serial number part of the NRC is kept (the digits after the
+// "(N)" type marker). A bare number is accepted as-is. Bounded to 3..40 digits.
 func validNRC(s string) (string, error) {
 	s, err := validateText(s, "nrc", 40)
 	if err != nil {
 		return "", err
 	}
+	if i := strings.LastIndexByte(s, ')'); i >= 0 {
+		s = s[i+1:]
+	}
+	var b strings.Builder
+	for _, r := range s {
+		if r >= '0' && r <= '9' {
+			b.WriteRune(r)
+		}
+	}
+	s = b.String()
 	if utf8.RuneCountInString(s) < 3 {
 		return "", errors.New("nrc: " + errTooShort.Error())
 	}

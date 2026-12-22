@@ -13,12 +13,14 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"voting/service/internal/imageutil"
 	"voting/service/internal/store"
 )
 
 type candReq struct {
 	Category  string `json:"category"`
 	Name      string `json:"name"`
+	Song      string `json:"song"`
 	Photo     string `json:"photo"`
 	Active    *bool  `json:"active"`
 	SortOrder *int   `json:"sort_order"`
@@ -53,7 +55,13 @@ func (a *API) adminCreateCandidate(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, err.Error())
 		return
 	}
-	c := store.Candidate{Category: cat, Name: name, Photo: req.Photo, Active: true}
+	// `song` is only meaningful for SINGER entries; store trimmed (may be empty).
+	song := strings.TrimSpace(req.Song)
+	if len([]rune(song)) > 120 {
+		writeErr(w, 400, "song too long")
+		return
+	}
+	c := store.Candidate{Category: cat, Name: name, Song: song, Photo: req.Photo, Active: true}
 	if req.Active != nil {
 		c.Active = *req.Active
 	}
@@ -61,9 +69,9 @@ func (a *API) adminCreateCandidate(w http.ResponseWriter, r *http.Request) {
 		c.SortOrder = *req.SortOrder
 	}
 	err = a.Pool.QueryRow(r.Context(),
-		`INSERT INTO candidates (category, name, photo, active, sort_order) VALUES ($1,$2,$3,$4,$5)
+		`INSERT INTO candidates (category, name, song, photo, active, sort_order) VALUES ($1,$2,$3,$4,$5,$6)
 		 RETURNING id, created_at`,
-		string(c.Category), c.Name, c.Photo, c.Active, c.SortOrder).Scan(&c.ID, &c.CreatedAt)
+		string(c.Category), c.Name, c.Song, c.Photo, c.Active, c.SortOrder).Scan(&c.ID, &c.CreatedAt)
 	if err != nil {
 		writeErr(w, 500, "db error")
 		return
@@ -86,13 +94,14 @@ func (a *API) adminUpdateCandidate(w http.ResponseWriter, r *http.Request) {
 	err := a.Pool.QueryRow(r.Context(),
 		`UPDATE candidates SET
 		   name = COALESCE(NULLIF($2,''), name),
+		   song = COALESCE(NULLIF($6,''), song),
 		   photo = COALESCE(NULLIF($3,''), photo),
 		   active = COALESCE($4, active),
 		   sort_order = COALESCE($5, sort_order)
 		 WHERE id=$1
-		 RETURNING id, category, name, photo, active, sort_order, created_at`,
-		id, strings.TrimSpace(req.Name), req.Photo, req.Active, req.SortOrder).
-		Scan(&c.ID, &c.Category, &c.Name, &c.Photo, &c.Active, &c.SortOrder, &c.CreatedAt)
+		 RETURNING id, category, name, song, photo, active, sort_order, created_at`,
+		id, strings.TrimSpace(req.Name), req.Photo, req.Active, req.SortOrder, strings.TrimSpace(req.Song)).
+		Scan(&c.ID, &c.Category, &c.Name, &c.Song, &c.Photo, &c.Active, &c.SortOrder, &c.CreatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		writeErr(w, 404, "not found")
 		return
@@ -151,20 +160,12 @@ func (a *API) adminUpload(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "file too large or malformed")
 		return
 	}
-	file, hdr, err := r.FormFile("file")
+	file, _, err := r.FormFile("file")
 	if err != nil {
 		writeErr(w, 400, "file required")
 		return
 	}
 	defer file.Close()
-
-	ext := strings.ToLower(filepath.Ext(hdr.Filename))
-	switch ext {
-	case ".jpg", ".jpeg", ".png", ".webp", ".gif":
-	default:
-		writeErr(w, 400, "unsupported image type")
-		return
-	}
 
 	// Sniff content type to reject non-images.
 	head := make([]byte, 512)
@@ -180,22 +181,24 @@ func (a *API) adminUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Decode, downscale and re-encode as lossy WebP so clients never fetch
+	// uncompressed originals.
+	webpBytes, err := imageutil.Process(file)
+	if err != nil {
+		writeErr(w, 400, "could not process image")
+		return
+	}
+
 	if err := os.MkdirAll(a.Cfg.UploadDir, 0o755); err != nil {
 		writeErr(w, 500, "storage error")
 		return
 	}
 	var b [16]byte
 	_, _ = rand.Read(b[:])
-	fname := hex.EncodeToString(b[:]) + ext
+	fname := hex.EncodeToString(b[:]) + ".webp"
 	dst := filepath.Join(a.Cfg.UploadDir, fname)
-	out, err := os.Create(dst)
-	if err != nil {
+	if err := os.WriteFile(dst, webpBytes, 0o644); err != nil {
 		writeErr(w, 500, "storage error")
-		return
-	}
-	defer out.Close()
-	if _, err := io.Copy(out, file); err != nil {
-		writeErr(w, 500, "write error")
 		return
 	}
 	writeJSON(w, 201, map[string]string{"photo": fmt.Sprintf("/uploads/%s", fname)})

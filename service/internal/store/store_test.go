@@ -96,4 +96,12 @@ func TestNRCAndIDNormalisation(t *testing.T) {
 	if s.HashVoter("6876", "9/Pa Ka Kha(N)999999") == want {
 		t.Fatal("different NRC must not match")
 	}
+	// Only the serial after "(N)" counts: the state/township prefix is ignored.
+	if s.HashVoter("6876", "12/Ka Ma Ya(N)062526") != want {
+		t.Fatal("NRC state/township prefix should be ignored")
+	}
+	// A bare serial number matches the full NRC with the same serial.
+	if s.HashVoter("6876", "062526") != want {
+		t.Fatal("bare NRC serial should match full NRC")
+	}
 }
