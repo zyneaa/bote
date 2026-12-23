@@ -285,7 +285,7 @@ func (a *API) adminSearchVoters(w http.ResponseWriter, r *http.Request) {
 	}
 
 	rows, err := a.Pool.Query(r.Context(),
-		`SELECT student_id, name, nrc, created_at FROM students
+		`SELECT student_id, name, nrc, odds, created_at FROM students
 		 WHERE $1='' OR student_id ILIKE $2 OR name ILIKE $2 OR nrc ILIKE $2
 		 ORDER BY student_id LIMIT $3 OFFSET $4`, q, like, limit, offset)
 	if err != nil {
@@ -297,13 +297,14 @@ func (a *API) adminSearchVoters(w http.ResponseWriter, r *http.Request) {
 		StudentID string    `json:"student_id"`
 		Name      string    `json:"name"`
 		NRC       string    `json:"nrc"`
+		Odds      int       `json:"odds"`
 		CreatedAt time.Time `json:"created_at"`
 		VoterHash string    `json:"voter_hash"`
 	}
 	out := []voter{}
 	for rows.Next() {
 		var v voter
-		if err := rows.Scan(&v.StudentID, &v.Name, &v.NRC, &v.CreatedAt); err != nil {
+		if err := rows.Scan(&v.StudentID, &v.Name, &v.NRC, &v.Odds, &v.CreatedAt); err != nil {
 			writeErr(w, 500, "db error")
 			return
 		}

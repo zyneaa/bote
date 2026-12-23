@@ -35,6 +35,8 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      permissions:
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "/api", "-healthcheck"]
       interval: 20s
@@ -72,6 +74,16 @@ services:
       - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
       - caddy_config:/config
+
+  # Chowns the uploads volume so the distroless nonroot API user (65532) can write
+  # to it. Without this, image uploads fail with "storage error".
+  permissions:
+    image: busybox:1.36
+    restart: "no"
+    volumes:
+      - uploads:/data/uploads
+    command: ["sh", "-c", "chown -R 65532:65532 /data/uploads && chmod 755 /data/uploads"]
+    user: "0:0"
 
 volumes:
   pgdata:

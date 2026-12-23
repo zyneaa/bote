@@ -45,6 +45,7 @@ import {
   UserMinus,
   Ticket,
   Award,
+  Dices,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import {
@@ -74,7 +75,7 @@ import AdminLogs from "./AdminLogs";
 import QRTicket, { type TicketData } from "../components/QRTicket";
 import { downloadTicketsPDF } from "../lib/ticketPdf";
 
-type Tab = "console" | "results" | "entries" | "voters" | "logs";
+type Tab = "console" | "results" | "entries" | "voters" | "spin" | "logs";
 
 export default function AdminPage() {
   const [authed, setAuthed] = useState(!!session.adminToken());
@@ -182,6 +183,7 @@ const TABS = [
   ["results", "RESULTS", BarChart3],
   ["entries", "ENTRIES", ImageIcon],
   ["voters", "VOTERS", Users],
+  ["spin", "SPIN", Dices],
   ["logs", "LOGS", ScrollText],
 ] as const;
 
@@ -286,7 +288,7 @@ function Dashboard({ onLogout }: { onLogout: () => void }) {
           </div>
         </header>
 
-        <div className="mb-4 hidden grid-cols-5 border-3 border-fg sm:grid">
+        <div className="mb-4 hidden grid-cols-6 border-3 border-fg sm:grid">
           {TABS.map(([id, label, Icon], i) => {
             const active = tab === id;
             return (
@@ -316,12 +318,13 @@ function Dashboard({ onLogout }: { onLogout: () => void }) {
             {tab === "results" && <Results />}
             {tab === "entries" && <Entries ov={ov} onChange={refresh} />}
             {tab === "voters" && <Voters onLogout={onLogout} />}
+            {tab === "spin" && <SpinRedirect />}
             {tab === "logs" && <AdminLogs />}
           </motion.div>
         </AnimatePresence>
       </div>
 
-      <nav className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t-3 border-fg bg-base pb-[env(safe-area-inset-bottom)] sm:hidden">
+      <nav className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-6 border-t-3 border-fg bg-base pb-[env(safe-area-inset-bottom)] sm:hidden">
         {TABS.map(([id, label, Icon]) => {
           const active = tab === id;
           return (
@@ -3007,6 +3010,61 @@ function CreditsAdmin({ ov, onChange }: { ov: AdminOverview | null; onChange: ()
 
 /* ---------- voters ---------- */
 const PAGE_SIZE = 20;
+
+/* Inline win-odds control on a voter row: a small input + save, shown as a
+ * colored pill so the current chance is readable at a glance. */
+function OddsControl({
+  studentId,
+  odds,
+  onSaved,
+}: {
+  studentId: string;
+  odds: number;
+  onSaved: (odds: number) => void;
+}) {
+  const [val, setVal] = useState(String(odds));
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    setVal(String(odds));
+  }, [odds]);
+
+  async function save() {
+    const n = Math.max(0, Math.min(100, Number(val) || 0));
+    if (n === odds) return;
+    setBusy(true);
+    try {
+      const r = await api.admin.setOdds(studentId, n);
+      onSaved(r.odds);
+      setVal(String(r.odds));
+    } catch {
+      setVal(String(odds));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const tone = odds <= 0 ? "text-fg/30" : odds >= 100 ? "text-accent" : "text-fg";
+
+  return (
+    <div className="flex shrink-0 items-center gap-1">
+      <input
+        value={val}
+        onChange={(e) => setVal(e.target.value.replace(/\D+/g, "").slice(0, 3))}
+        onBlur={save}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+        }}
+        inputMode="numeric"
+        title="Win chance (%)"
+        className={`w-12 border-3 border-fg/70 bg-base px-1 py-1 text-center font-mono text-xs font-bold ${tone}`}
+      />
+      <span className="text-[10px] font-bold text-fg/30">%</span>
+      {busy && <Loader2 className="h-3 w-3 animate-spin text-fg/40" />}
+    </div>
+  );
+}
+
 function Voters({ onLogout }: { onLogout: () => void }) {
   const [q, setQ] = useState("");
   const [page, setPage] = useState(0);
@@ -3215,6 +3273,11 @@ function Voters({ onLogout }: { onLogout: () => void }) {
               </p>
             </button>
             <ChevronRight className="h-4 w-4 shrink-0 text-fg/30" />
+            <OddsControl
+              studentId={v.student_id}
+              odds={v.odds}
+              onSaved={(o) => setRows((rs) => rs.map((r) => (r.student_id === v.student_id ? { ...r, odds: o } : r)))}
+            />
             <button
               onClick={() => setTicket({ student_id: v.student_id, name: v.name, nrc: v.nrc })}
               className="shrink-0 border-3 border-fg/80 p-1.5 text-fg/70 active:bg-fg/5"
@@ -3270,6 +3333,16 @@ function Voters({ onLogout }: { onLogout: () => void }) {
       </AnimatePresence>
     </div>
   );
+}
+
+/* ---------- lucky spin ---------- */
+
+/** The SPIN tab opens the full-screen spin page (its own route). */
+function SpinRedirect() {
+  useEffect(() => {
+    window.location.href = "/spin";
+  }, []);
+  return <Spinner />;
 }
 
 /* Single QR ticket in a modal, with a one-ticket PDF download. */

@@ -80,8 +80,16 @@ export interface Voter {
   student_id: string;
   name: string;
   nrc: string;
+  odds: number;
   created_at: string;
   voter_hash: string;
+}
+
+/** One lucky-spin pool entry / winner. */
+export interface SpinWinner {
+  student_id: string;
+  name: string;
+  odds: number;
 }
 
 export interface LogEvent {
@@ -382,6 +390,14 @@ export const api = {
       ),
     deleteVoter: (id: string) =>
       request(`/api/admin/voters/${id}`, { method: "DELETE" }, true),
+    setOdds: (id: string, odds: number) =>
+      request<{ student_id: string; odds: number }>(
+        `/api/admin/voters/${encodeURIComponent(id)}/odds`,
+        { method: "PUT", body: JSON.stringify({ odds }) },
+        true,
+      ),
+    spin: () =>
+      request<{ winner: SpinWinner; pool: SpinWinner[] }>("/api/admin/spin", { method: "POST" }, true),
   },
 };
 

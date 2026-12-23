@@ -102,6 +102,8 @@ func (a *API) Routes() http.Handler {
 	mux.HandleFunc("POST /api/admin/voters", rateLimit(generalLimiter, a.adminCreateVoter))
 	mux.HandleFunc("POST /api/admin/voters/batch", rateLimit(generalLimiter, a.adminBatchVoters))
 	mux.HandleFunc("DELETE /api/admin/voters/{id}", rateLimit(generalLimiter, a.adminDeleteVoter))
+	mux.HandleFunc("PUT /api/admin/voters/{id}/odds", rateLimit(generalLimiter, a.adminSetOdds))
+	mux.HandleFunc("POST /api/admin/spin", rateLimit(generalLimiter, a.adminSpin))
 
 	// Static uploads
 	mux.Handle("GET /uploads/", http.StripPrefix("/uploads/", http.FileServer(http.Dir(a.Cfg.UploadDir))))
