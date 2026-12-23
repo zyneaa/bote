@@ -95,12 +95,17 @@ function Login({ onDone }: { onDone: () => void }) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
+  // Drop any stale/expired token so we always start from a clean sign-in.
+  useEffect(() => {
+    session.clearAdmin();
+  }, []);
+
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
     setError(null);
     try {
-      const res = await api.admin.login(username, password);
+      const res = await api.admin.login(username.trim().toLowerCase(), password);
       session.setAdmin(res.token);
       onDone();
     } catch (err) {
@@ -135,6 +140,10 @@ function Login({ onDone }: { onDone: () => void }) {
               onChange={(e) => setUsername(e.target.value)}
               placeholder="USERNAME"
               autoFocus
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
+              autoComplete="username"
               className={`${FIELD} px-3 py-2.5 text-sm font-bold uppercase`}
             />
           </Field>
@@ -144,6 +153,10 @@ function Login({ onDone }: { onDone: () => void }) {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="PASSWORD"
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
+              autoComplete="current-password"
               className={`${FIELD} px-3 py-2.5 text-sm font-bold uppercase`}
             />
           </Field>
@@ -239,8 +252,10 @@ function Dashboard({ onLogout }: { onLogout: () => void }) {
   const refresh = useCallback(async () => {
     try {
       setOv(await api.admin.overview());
-    } catch {
-      onLogout();
+    } catch (e) {
+      // Only sign out when the token is actually rejected; keep the session on
+      // transient/network errors so a blip doesn't kick the operator out.
+      if ((e as { status?: number }).status === 401) onLogout();
     }
   }, [onLogout]);
 
@@ -3056,8 +3071,8 @@ function Voters({ onLogout }: { onLogout: () => void }) {
       const res = await api.admin.searchVoters(q, PAGE_SIZE, page * PAGE_SIZE);
       setRows(res.items);
       setTotal(res.total);
-    } catch {
-      onLogout();
+    } catch (e) {
+      if ((e as { status?: number }).status === 401) onLogout();
     } finally {
       setLoading(false);
     }

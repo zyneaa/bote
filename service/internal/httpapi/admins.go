@@ -61,6 +61,8 @@ func (a *API) adminCreateAdmin(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, err.Error())
 		return
 	}
+	// Keep usernames lowercase so login is case-insensitive-safe on mobile.
+	username = strings.ToLower(username)
 	if err := validPassword(req.Password); err != nil {
 		writeErr(w, 400, err.Error())
 		return
@@ -93,6 +95,7 @@ func (a *API) adminUpdateAdmin(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, err.Error())
 		return
 	}
+	u = strings.ToLower(u)
 	var req adminUserReq
 	if err := decode(r, &req); err != nil {
 		writeErr(w, 400, "bad request")
@@ -132,6 +135,7 @@ func (a *API) adminDeleteAdmin(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, err.Error())
 		return
 	}
+	u = strings.ToLower(u)
 	if u == self.Sub {
 		writeErr(w, 400, "cannot delete the account you are signed in with")
 		return

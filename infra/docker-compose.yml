@@ -52,9 +52,29 @@ services:
     depends_on:
       service:
         condition: service_healthy
+    expose:
+      - "80"
+    # client is internal-only; Caddy terminates TLS and is the public entrypoint.
+
+  # TLS-terminating reverse proxy. Public entrypoint on 80 (ACME + redirect) and
+  # 443. Certificates are stored in the caddy_data volume so they survive restarts.
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      - client
     ports:
       - "80:80"
+      - "443:443"
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:?SITE_ADDRESS is required (e.g. vote.example.com)}
+    volumes:
+      - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
 
 volumes:
   pgdata:
   uploads:
+  caddy_data:
+  caddy_config:

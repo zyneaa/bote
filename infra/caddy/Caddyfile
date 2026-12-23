@@ -1,0 +1,35 @@
+# infra/caddy/Caddyfile — TLS-terminating reverse proxy for the voting stack.
+#
+# Caddy obtains and renews Let's Encrypt certificates automatically. Set
+# SITE_ADDRESS in infra/.env to your domain (e.g. vote.example.com) and point
+# that domain's A/AAAA record at this VPS. For local testing with a self-signed
+# cert use an address like "https://localhost" or "http://localhost".
+#
+# Caddy terminates HTTPS, then proxies everything to the client container's
+# nginx, which serves the SPA and proxies /api and /uploads to the Go API.
+
+{$SITE_ADDRESS} {
+	encode zstd gzip
+
+	# Preserve the real client IP for the Go rate limiter and logs.
+	reverse_proxy client:80 {
+		header_up X-Real-IP {remote_host}
+		header_up X-Forwarded-For {remote_host}
+		header_up X-Forwarded-Proto {scheme}
+
+		# Admin live-log WebSocket stream passes through unchanged.
+		# Caddy handles Upgrade/Connection automatically; raise the read
+		# timeout so the long-lived stream is not cut off.
+		transport http {
+			read_timeout 1h
+		}
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "SAMEORIGIN"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+}

@@ -22,6 +22,37 @@ expose the camera, so use **Enter ID** there.
 - **Enter ID** — type just the **Student ID** and the **NRC number** (no name needed).
 - **Scan QR** — scans the `id;name;nrc` QR on the student card (name ignored). Only the numeric part of the NRC is used. Needs a secure context (`http://localhost` or HTTPS).
 
+## Deploy on a VPS (Docker + Caddy TLS)
+
+Prereqs on the VPS: Docker + Compose plugin, and a domain whose **A/AAAA record
+points at the VPS**. Ports 80 and 443 must be open.
+
+```sh
+git clone <repo> && cd <repo>/infra
+cp .env.example .env      # fill in POSTGRES_PASSWORD, VOTER_PEPPER, SESSION_SECRET, SITE_ADDRESS
+make prod                 # docker compose -f infra/docker-compose.yml up -d --build
+```
+
+`make prod` builds the Go API and the SPA, then starts:
+
+```
+caddy (public :80/:443, auto TLS)  ->  client (nginx, internal :80)  ->  service (Go, internal :8080)  ->  db
+```
+
+- **Caddy** obtains and renews Let's Encrypt certs for `SITE_ADDRESS` and stores
+  them in the `caddy_data` volume. No manual cert config.
+- Only Caddy is exposed; the client and API have no published ports.
+- `VOTER_PEPPER` and `SESSION_SECRET` must be 32+ random chars (enforced in prod).
+  Keep `VOTER_PEPPER` stable across restarts.
+- Set `SITE_ADDRESS` to your domain (e.g. `vote.example.com`) and
+  `CORS_ORIGINS=https://<that domain>`.
+
+Seed the first admin after the stack is up:
+
+```sh
+make seed        # interactive admin seeder (runs in the service container)
+```
+
 ## Common commands
 
 ```sh

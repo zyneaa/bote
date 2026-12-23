@@ -30,6 +30,9 @@ func (a *API) adminLogin(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, err.Error())
 		return
 	}
+	// Usernames are stored lowercase; mobile keyboards often auto-capitalise the
+	// first letter, so normalise before the lookup.
+	username = strings.ToLower(username)
 	if len(req.Password) > 1024 {
 		writeErr(w, 400, "password too long")
 		return
@@ -238,12 +241,13 @@ func (a *API) adminResults(w http.ResponseWriter, r *http.Request) {
 	}
 	rows, err := a.Pool.Query(ctx,
 		`SELECT t.category, t.target_id,
-		        COALESCE(p.name, c.name, t.target_id) AS name,
+		        COALESCE(p.name, c.name) AS name,
 		        COALESCE(p.photo, c.photo, '') AS photo,
 		        t.votes
 		 FROM tallies t
 		 LEFT JOIN performances p ON t.category='PERFORMANCE' AND p.id::text = t.target_id
 		 LEFT JOIN candidates c ON t.category<>'PERFORMANCE' AND c.id::text = t.target_id
+		 WHERE p.id IS NOT NULL OR c.id IS NOT NULL
 		 ORDER BY t.category, t.votes DESC`)
 	if err != nil {
 		writeErr(w, 500, "db error")

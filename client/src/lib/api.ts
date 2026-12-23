@@ -226,7 +226,11 @@ async function request<T>(path: string, opts: RequestInit = {}, admin = false): 
 
   const res = await fetch(path, { ...opts, headers: { ...headers, ...(opts.headers || {}) } });
   const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(body.error || `request failed (${res.status})`);
+  if (!res.ok) {
+    const err = new Error(body.error || `request failed (${res.status})`) as Error & { status?: number };
+    err.status = res.status;
+    throw err;
+  }
   return body as T;
 }
 
