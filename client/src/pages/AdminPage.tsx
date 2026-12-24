@@ -1079,6 +1079,7 @@ function Results() {
   const [loading, setLoading] = useState(true);
   const [pieCat, setPieCat] = useState<Category>("KING");
   const [range, setRange] = useState(60);
+  const [err, setErr] = useState<string | null>(null);
 
   const load = useCallback(() => {
     api.admin.results().then(setRows).finally(() => setLoading(false));
@@ -1088,6 +1089,17 @@ function Results() {
     const t = setInterval(load, 15_000);
     return () => clearInterval(t);
   }, [load]);
+
+  async function clearAll() {
+    if (!confirm("RESET ALL VOTES? This wipes every ballot permanently.")) return;
+    setErr(null);
+    try {
+      await api.admin.clearVotes();
+      load();
+    } catch (e) {
+      setErr((e as Error).message);
+    }
+  }
 
   const byCat = useMemo(
     () =>
@@ -1103,6 +1115,18 @@ function Results() {
 
   return (
     <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-[10px] font-bold uppercase tracking-[0.2em] text-fg/40">results</span>
+        <button
+          onClick={clearAll}
+          className="flex items-center gap-1.5 border-3 border-danger px-3 py-1.5 text-[10px] font-extrabold uppercase tracking-[0.15em] text-danger hover:bg-danger/10"
+        >
+          <Trash2 className="h-3.5 w-3.5" /> Reset votes
+        </button>
+      </div>
+      {err && (
+        <p className="border-3 border-danger bg-danger/10 px-2 py-1.5 text-xs font-bold uppercase text-danger">{err}</p>
+      )}
       {loading ? (
         <Spinner />
       ) : !rows.length ? (

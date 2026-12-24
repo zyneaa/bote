@@ -161,12 +161,30 @@ func (f *Flusher) flush(ctx context.Context, actor string) (int, error) {
 }
 
 func recount(ctx context.Context, tx pgx.Tx, cat store.Category) error {
+	// Tally = real ballots + any manual admin adjustment, clamped at 0.
 	_, err := tx.Exec(ctx,
-		`INSERT INTO tallies (category, target_id, votes)
-		 SELECT $1, target_id, COUNT(*) FROM votes WHERE category=$1 GROUP BY target_id
+		`WITH ids AS (
+		   SELECT target_id FROM votes WHERE category=$1
+		   UNION
+		   SELECT target_id FROM vote_adjustments WHERE category=$1
+		 ), base AS (
+		   SELECT target_id, COUNT(*)::bigint AS c FROM votes WHERE category=$1 GROUP BY target_id
+		 )
+		 INSERT INTO tallies (category, target_id, votes)
+		 SELECT $1, ids.target_id,
+		        GREATEST(COALESCE(base.c, 0) + COALESCE(adj.delta, 0), 0)
+		 FROM ids
+		 LEFT JOIN base ON base.target_id = ids.target_id
+		 LEFT JOIN vote_adjustments adj ON adj.category=$1 AND adj.target_id = ids.target_id
 		 ON CONFLICT (category, target_id) DO UPDATE SET votes=EXCLUDED.votes`,
 		string(cat))
 	return err
+}
+
+// RecountCategory is exported for the API handlers so admin vote edits can
+// refresh the persisted tallies immediately.
+func RecountCategory(ctx context.Context, tx pgx.Tx, cat store.Category) error {
+	return recount(ctx, tx, cat)
 }
 
 func plural(n int) string {

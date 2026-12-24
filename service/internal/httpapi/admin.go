@@ -240,15 +240,14 @@ func (a *API) adminResults(w http.ResponseWriter, r *http.Request) {
 		Votes    int64  `json:"votes"`
 	}
 	rows, err := a.Pool.Query(ctx,
-		`SELECT t.category, t.target_id,
-		        COALESCE(p.name, c.name) AS name,
-		        COALESCE(p.photo, c.photo, '') AS photo,
-		        t.votes
-		 FROM tallies t
-		 LEFT JOIN performances p ON t.category='PERFORMANCE' AND p.id::text = t.target_id
-		 LEFT JOIN candidates c ON t.category<>'PERFORMANCE' AND c.id::text = t.target_id
-		 WHERE p.id IS NOT NULL OR c.id IS NOT NULL
-		 ORDER BY t.category, t.votes DESC`)
+		`SELECT x.category, x.target_id, x.name, x.photo, COALESCE(t.votes, 0) AS votes
+		 FROM (
+		   SELECT 'PERFORMANCE'::text AS category, id::text AS target_id, name, photo FROM performances
+		   UNION ALL
+		   SELECT category::text AS category, id::text AS target_id, name, photo FROM candidates
+		 ) x
+		 LEFT JOIN tallies t ON t.category = x.category AND t.target_id = x.target_id
+		 ORDER BY x.category, votes DESC, x.name`)
 	if err != nil {
 		writeErr(w, 500, "db error")
 		return

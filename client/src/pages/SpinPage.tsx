@@ -72,28 +72,45 @@ export default function SpinPage() {
     );
   }
 
+  // Ask the API for a winner (it reads the latest odds from the DB) and start
+  // the first digit of the round.
+  async function startRound() {
+    try {
+      const r = await api.admin.spin();
+      const t = reelDigits(r.winner.student_id);
+      setTargets(t);
+      setGotWinner(true);
+      spinDigit(0, t[0]);
+    } catch (e) {
+      setSpinning(false);
+      setStarted(false);
+      const status = (e as { status?: number }).status;
+      if (status === 401) setAuthed(false);
+      else setErr((e as Error).message);
+    }
+  }
+
   async function press() {
-    if (spinning || done) return;
+    if (spinning) return;
     clearAll();
     setErr(null);
     setSpinning(true);
     setStarted(true);
 
-    // First press: ask the API for the winner and remember its digits.
+    // After a full number, the next press starts a fresh round: clear the board
+    // and ask the API again so it re-reads the latest odds from the database.
+    if (done) {
+      setDone(false);
+      setNext(0);
+      setDigits(["0", "0", "0", "0"]);
+      setStates(["idle", "idle", "idle", "idle"]);
+      await startRound();
+      return;
+    }
+
+    // First press of a round.
     if (!gotWinner) {
-      try {
-        const r = await api.admin.spin();
-        const t = reelDigits(r.winner.student_id);
-        setTargets(t);
-        setGotWinner(true);
-        spinDigit(0, t[0]);
-      } catch (e) {
-        setSpinning(false);
-        setStarted(false);
-        const status = (e as { status?: number }).status;
-        if (status === 401) setAuthed(false);
-        else setErr((e as Error).message);
-      }
+      await startRound();
       return;
     }
 
@@ -153,22 +170,20 @@ export default function SpinPage() {
       {err && <p className="mx-4 mb-2 text-center text-xs font-bold uppercase text-danger">{err}</p>}
 
       <div className="p-4">
-        {!done && (
-          <button
-            onClick={press}
-            disabled={spinning}
-            className="flex w-full items-center justify-center gap-3 py-8 text-lg font-extrabold uppercase tracking-[0.3em] text-fg transition active:opacity-70 disabled:cursor-default sm:text-2xl"
+        <button
+          onClick={press}
+          disabled={spinning}
+          className="flex w-full items-center justify-center gap-3 py-8 text-lg font-extrabold uppercase tracking-[0.3em] text-fg transition active:opacity-70 disabled:cursor-default sm:text-2xl"
+        >
+          <motion.span
+            animate={spinning ? { rotate: 360 } : { rotate: 0 }}
+            transition={spinning ? { repeat: Infinity, duration: 1.1, ease: "linear" } : { duration: 0.2 }}
+            className="inline-flex"
           >
-            <motion.span
-              animate={spinning ? { rotate: 360 } : { rotate: 0 }}
-              transition={spinning ? { repeat: Infinity, duration: 1.1, ease: "linear" } : { duration: 0.2 }}
-              className="inline-flex"
-            >
-              <Dices className="h-7 w-7" />
-            </motion.span>
-            <span>SPIN</span>
-          </button>
-        )}
+            <Dices className="h-7 w-7" />
+          </motion.span>
+          <span>SPIN</span>
+        </button>
       </div>
     </div>
   );

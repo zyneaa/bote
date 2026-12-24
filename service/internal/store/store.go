@@ -598,6 +598,16 @@ func (s *Store) CastVote(voterHash string, cat Category, target string) (bool, e
 	return true, nil
 }
 
+// ClearVotes wipes all in-memory ballots and pending dirty rows. Used by the
+// admin "clear all votes" action after the DB tables are cleared.
+func (s *Store) ClearVotes() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.choices = map[string]map[Category]string{}
+	s.tallies = map[Category]map[string]int64{}
+	s.dirty = map[dirtyKey]struct{}{}
+}
+
 func (s *Store) SetAllowChanges(v bool) {
 	s.mu.Lock()
 	s.allowChanges = v

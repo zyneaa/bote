@@ -398,6 +398,7 @@ export const api = {
       ),
     spin: () =>
       request<{ winner: SpinWinner; pool: SpinWinner[] }>("/api/admin/spin", { method: "POST" }, true),
+    clearVotes: () => request<{ status: string }>("/api/admin/votes/clear", { method: "POST" }, true),
   },
 };
 
