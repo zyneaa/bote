@@ -440,7 +440,7 @@ function Console({ ov, refresh, onLogout }: { ov: AdminOverview | null; refresh:
           onClick={() => setConfirm(open ? "close" : "open")}
           disabled={busy || !ov}
           className={`flex items-center justify-center gap-2 border-3 py-3 text-[10px] font-extrabold uppercase tracking-[0.15em] transition disabled:opacity-40 ${
-            open ? "border-danger text-danger hover:bg-danger/10" : "border-acid bg-acid text-fg"
+            open ? "border-danger text-danger hover:bg-danger/10" : "border-fg bg-acid text-fg"
           }`}
         >
           {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : open ? <Lock className="h-4 w-4" /> : <LockOpen className="h-4 w-4" />}
@@ -449,7 +449,7 @@ function Console({ ov, refresh, onLogout }: { ov: AdminOverview | null; refresh:
         <button
           onClick={() => setConfirm("push")}
           disabled={flushing}
-          className="flex items-center justify-center gap-2 border-3 border-cyan bg-cyan/10 py-3 text-[10px] font-extrabold uppercase tracking-[0.15em] text-accent transition hover:bg-cyan/20 disabled:opacity-50"
+          className="flex items-center justify-center gap-2 border-3 border-fg bg-cyan/10 py-3 text-[10px] font-extrabold uppercase tracking-[0.15em] text-accent transition hover:bg-cyan/20 disabled:opacity-50"
         >
           {flushing ? <Loader2 className="h-4 w-4 animate-spin" /> : <DatabaseZap className="h-4 w-4" />}
           Push DB now
@@ -1251,7 +1251,7 @@ function PieChart({ data }: { data: ResultRow[] }) {
   const pt = (a: number) => [C + R * Math.sin(a), C - R * Math.cos(a)];
   const arcsSvg = arcs.map((a) => {
     if (a.frac <= 0) return null;
-    if (a.frac >= 0.9999) return <circle key={a.target_id} cx={C} cy={C} r={R} fill={a.color} fillOpacity={0.85} />;
+    if (a.frac >= 0.9999) return <circle key={a.target_id} cx={C} cy={C} r={R} fill={a.color} fillOpacity={0.85} stroke="#0b1a26" strokeWidth={2} />;
     const a0 = a.start * 2 * Math.PI;
     const a1 = (a.start + a.frac) * 2 * Math.PI;
     const [x0, y0] = pt(a0);
@@ -1263,7 +1263,7 @@ function PieChart({ data }: { data: ResultRow[] }) {
         d={`M ${C} ${C} L ${x0} ${y0} A ${R} ${R} 0 ${large} 1 ${x1} ${y1} Z`}
         fill={a.color}
         fillOpacity={0.85}
-        stroke="#47b5ff"
+        stroke="#0b1a26"
         strokeWidth={2}
       />
     );
@@ -1273,9 +1273,9 @@ function PieChart({ data }: { data: ResultRow[] }) {
     <div className="mt-3 flex flex-col items-center gap-3 sm:flex-row">
       <svg viewBox="0 0 180 180" className="h-40 w-40 shrink-0">
         {arcsSvg}
-        <circle cx={C} cy={C} r={R} fill="none" stroke="#47b5ff" strokeWidth={2} />
-        <text x={C} y={C - 3} textAnchor="middle" className="fill-white text-[18px] font-extrabold">{total}</text>
-        <text x={C} y={C + 12} textAnchor="middle" className="fill-white/40 text-[8px] font-bold uppercase">votes</text>
+        <circle cx={C} cy={C} r={R} fill="none" stroke="#0b1a26" strokeWidth={3} />
+        <text x={C} y={C - 3} textAnchor="middle" className="fill-fg text-[18px] font-extrabold">{total}</text>
+        <text x={C} y={C + 12} textAnchor="middle" className="fill-fg/70 text-[8px] font-bold uppercase">votes</text>
       </svg>
       <ul className="min-w-0 flex-1 space-y-1">
         {arcs.map((a) => (
@@ -2717,48 +2717,53 @@ function BracketAdmin({ ov, onChange }: { ov: AdminOverview | null; onChange: ()
             className={inp}
           />
         </Field>
-        <Field label="Team A" icon={Users} className="col-span-2 sm:col-span-3">
-          <select
-            value={form.team_a}
-            onChange={(e) => setForm({ ...form, team_a: e.target.value })}
-            className={inp}
-          >
-            <option value="">TEAM A — (TBD)</option>
-            {formTeams.map((t) => (
-              <option key={t.id} value={t.name}>{t.name}</option>
-            ))}
-          </select>
-        </Field>
-        <Field label="Team B" icon={Users} className="col-span-2 sm:col-span-3">
-          <select
-            value={form.team_b}
-            onChange={(e) => setForm({ ...form, team_b: e.target.value })}
-            className={inp}
-          >
-            <option value="">TEAM B — (TBD)</option>
-            {formTeams.map((t) => (
-              <option key={t.id} value={t.name}>{t.name}</option>
-            ))}
-          </select>
-        </Field>
-        <Field label="Score A" icon={Hash}>
-          <input
-            value={form.score_a}
-            onChange={(e) => setForm({ ...form, score_a: e.target.value.replace(/\D+/g, "") })}
-            inputMode="numeric"
-            placeholder="SCORE A"
-            className={inp}
-          />
-        </Field>
-        <Field label="Score B" icon={Hash}>
-          <input
-            value={form.score_b}
-            onChange={(e) => setForm({ ...form, score_b: e.target.value.replace(/\D+/g, "") })}
-            inputMode="numeric"
-            placeholder="SCORE B"
-            className={inp}
-          />
-        </Field>
+        {/* Team A stacked over Team B, each paired with its own score. */}
+        <div className="col-span-2 grid grid-cols-[1fr_4.5rem] items-end gap-3 sm:col-span-6">
+          <Field label="Team A" icon={Users}>
+            <select
+              value={form.team_a}
+              onChange={(e) => setForm({ ...form, team_a: e.target.value })}
+              className={inp}
+            >
+              <option value="">TEAM A — (TBD)</option>
+              {formTeams.map((t) => (
+                <option key={t.id} value={t.name}>{t.name}</option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Score A" icon={Hash}>
+            <input
+              value={form.score_a}
+              onChange={(e) => setForm({ ...form, score_a: e.target.value.replace(/\D+/g, "") })}
+              inputMode="numeric"
+              placeholder="0"
+              className={inp}
+            />
+          </Field>
+        </div>
+        <div className="col-span-2 grid grid-cols-[1fr_4.5rem] items-end gap-3 sm:col-span-6">
+          <Field label="Team B" icon={Users}>
+            <select
+              value={form.team_b}
+              onChange={(e) => setForm({ ...form, team_b: e.target.value })}
+              className={inp}
+            >
+              <option value="">TEAM B — (TBD)</option>
+              {formTeams.map((t) => (
+                <option key={t.id} value={t.name}>{t.name}</option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Score B" icon={Hash}>
+            <input
+              value={form.score_b}
+              onChange={(e) => setForm({ ...form, score_b: e.target.value.replace(/\D+/g, "") })}
+              inputMode="numeric"
+              placeholder="0"
+              className={inp}
+            />
+          </Field>
+        </div>
         <button onClick={add} className="col-span-2 flex items-center justify-center gap-1.5 border-3 border-fg bg-acid px-4 py-2 text-xs font-extrabold uppercase tracking-[0.15em] text-fg shadow-hard-white active:translate-x-0.5 active:translate-y-0.5 active:shadow-none sm:col-span-4">
           <Plus className="h-4 w-4" /> ADD MATCH
         </button>
@@ -2880,6 +2885,7 @@ function BracketAdmin({ ov, onChange }: { ov: AdminOverview | null; onChange: ()
                   ...teamOptions(editing.game, editing.league).map((t) => ({ value: t.name, label: t.name })),
                 ],
               },
+              { key: "score_a", label: "Score A", value: String(editing.score_a), original: String(editing.score_a), type: "number" },
               {
                 key: "team_b",
                 label: "Team B",
@@ -2891,7 +2897,6 @@ function BracketAdmin({ ov, onChange }: { ov: AdminOverview | null; onChange: ()
                   ...teamOptions(editing.game, editing.league).map((t) => ({ value: t.name, label: t.name })),
                 ],
               },
-              { key: "score_a", label: "Score A", value: String(editing.score_a), original: String(editing.score_a), type: "number" },
               { key: "score_b", label: "Score B", value: String(editing.score_b), original: String(editing.score_b), type: "number" },
             ]}
           />

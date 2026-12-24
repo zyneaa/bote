@@ -98,7 +98,12 @@ export default function Ballot({ heading, ticker, cats, performances = false }: 
       return;
     }
     const key = `${cat}:${target}`;
-    if (busyKey || !state?.allow_vote_changes) return;
+    if (busyKey) return;
+    if (!state?.allow_vote_changes) {
+      const err = new Error("Voting is closed by the admin");
+      setToast({ kind: "err", msg: err.message });
+      throw err;
+    }
     setBusyKey(key);
     try {
       const res = await api.vote(cat, target);
@@ -306,22 +311,50 @@ export default function Ballot({ heading, ticker, cats, performances = false }: 
         </ScrollContainerContext.Provider>
       </div>
 
-      {/* Closable toast */}
+      {/* Closable toast. Errors (e.g. voting closed) are a centered overlay at
+          the highest z-index so they are visible above any open candidate modal. */}
       <AnimatePresence>
-        {toast && (
+        {toast?.kind === "err" && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="pointer-events-none fixed inset-0 z-[999] flex items-center justify-center p-4"
+          >
+            <motion.div
+              initial={{ scale: 0.9, y: 12 }}
+              animate={{ scale: 1, y: 0 }}
+              exit={{ scale: 0.95, opacity: 0 }}
+              transition={{ type: "spring", stiffness: 380, damping: 28 }}
+              onClick={(e) => e.stopPropagation()}
+              className="pointer-events-auto flex w-full max-w-sm flex-col items-center gap-3 border-3 border-fg bg-base px-6 py-7 text-center shadow-hard"
+            >
+              <Lock className="h-8 w-8 text-danger" strokeWidth={2.5} />
+              <p className="text-base font-extrabold uppercase leading-snug tracking-[0.12em] text-danger">{toast.msg}</p>
+              <button
+                onClick={() => setToast(null)}
+                className="mt-1 border-3 border-fg bg-acid px-4 py-2 text-[10px] font-extrabold uppercase tracking-[0.2em] text-fg"
+              >
+                OK
+              </button>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {toast && toast.kind === "ok" && (
           <motion.div
             initial={{ y: 60, opacity: 0 }}
             animate={{ y: 0, opacity: 1 }}
             exit={{ y: 40, opacity: 0 }}
-            className={`fixed inset-x-4 bottom-[calc(1.5rem+env(safe-area-inset-bottom))] z-40 mx-auto flex max-w-sm items-center gap-3 border-3 px-4 py-3 text-xs font-extrabold uppercase tracking-[0.12em] shadow-hard-white sm:inset-x-auto sm:left-1/2 sm:-translate-x-1/2 ${
-              toast.kind === "ok" ? "border-fg bg-acid text-fg" : "border-danger bg-base text-danger shadow-hard-white"
-            }`}
+            className="fixed inset-x-4 bottom-[calc(1.5rem+env(safe-area-inset-bottom))] z-40 mx-auto flex max-w-sm items-center gap-3 border-3 border-fg bg-acid px-4 py-3 text-xs font-extrabold uppercase tracking-[0.12em] text-fg shadow-hard-white sm:inset-x-auto sm:left-1/2 sm:-translate-x-1/2"
           >
             <span className="flex-1">{toast.msg}</span>
             <button
               onClick={() => setToast(null)}
               aria-label="Dismiss"
-              className={`shrink-0 border-2 p-0.5 ${toast.kind === "ok" ? "border-fg/90" : "border-danger/90"}`}
+              className="shrink-0 border-2 border-fg/90 p-0.5"
             >
               <X className="h-4 w-4" />
             </button>

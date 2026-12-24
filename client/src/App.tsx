@@ -17,6 +17,7 @@ import PerformancePage from "./pages/PerformancePage";
 import CreditsPage from "./pages/CreditsPage";
 import AdminPage from "./pages/AdminPage";
 import SpinPage from "./pages/SpinPage";
+import NotFoundPage from "./pages/NotFoundPage";
 import { useBackgroundParallax } from "./components/Parallax";
 
 /** Fixed background layers that drift with window scroll (parallax depth). */
@@ -57,6 +58,7 @@ export default function App() {
           <Route path="/vote" element={<VotePage />} />
           <Route path="/admin" element={<AdminPage />} />
           <Route path="/spin" element={<SpinPage />} />
+          <Route path="*" element={<NotFoundPage />} />
         </Routes>
       </AnimatePresence>
     </>
