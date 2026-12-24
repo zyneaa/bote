@@ -12,6 +12,13 @@ export function qrPayload(t: TicketData): string {
   return `${t.student_id};${t.nrc}`;
 }
 
+/** Split a student id into a letter prefix and its numeric part ("MKPT0042" -> {prefix:"MKPT", number:"0042"}). */
+export function splitTicketId(id: string): { prefix: string; number: string } {
+  const m = id.match(/^(\D*)(\d+)\s*$/);
+  if (m) return { prefix: m[1], number: m[2] };
+  return { prefix: "", number: id };
+}
+
 /** Render a QR to a data URL (PNG). Shared by the on-screen and PDF renderers. */
 export async function qrDataURL(text: string, size = 512): Promise<string> {
   return QRCode.toDataURL(text, {
@@ -29,6 +36,7 @@ export async function qrDataURL(text: string, size = 512): Promise<string> {
  */
 export default function QRTicket({ ticket }: { ticket: TicketData }) {
   const [qr, setQr] = useState<string | null>(null);
+  const id = splitTicketId(ticket.student_id);
 
   useEffect(() => {
     let alive = true;
@@ -72,7 +80,9 @@ export default function QRTicket({ ticket }: { ticket: TicketData }) {
             <br />
             2026-2027
           </h2>
-          <div className="space-y-1.5">
+          {/* Ticket number: plain white jersey text (Graduate font), no outline. */}
+          <span className="font-jersey text-3xl leading-none text-white sm:text-4xl">{id.number}</span>
+          <div className="mt-1 space-y-1">
             <p className="text-[9px] font-bold uppercase leading-snug tracking-[0.08em] text-white/70">
               University of Computer Studies, Mandalay
             </p>

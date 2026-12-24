@@ -1,14 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import { Dices, ArrowLeft } from "lucide-react";
-import { api, type SpinWinner } from "../lib/api";
+import { api } from "../lib/api";
 
 /**
- * Full-screen lucky spin. A back button and one big spin button; pressing it
- * hides the button and runs a 4-digit slot. Reels are handled strictly one at a
- * time, 2s each (8s total): the active reel rolls digits fast with a blur, then
- * locks onto the winner's digit; reels that have not started yet show a solid
- * black square. No name, no border. A subtle CONGRATULATIONS plays at the end.
+ * Full-screen lucky spin. One back link and one button. The winner is drawn on
+ * the first press (which also resets the odds server-side). Each press then
+ * spins one digit: press 1 spins digit 1, press 2 digit 2, and so on, until all
+ * four digits lock in and the CONGRATULATIONS reveal plays. Reels not yet spun
+ * show a solid black square. No name, no border, no odds.
  */
 
 /** Numeric part of an id (strip a leading letter prefix), padded to 4 slots. */
@@ -19,16 +19,19 @@ function reelDigits(id: string): string[] {
 }
 
 const REELS = 4;
-const PER_REEL_MS = 2000; // each digit's spin window
+const PER_REEL_MS = 2000; // how long one digit spins before locking
 
 type ReelState = "idle" | "spinning" | "locked";
 
 export default function SpinPage() {
   const [spinning, setSpinning] = useState(false);
   const [done, setDone] = useState(false);
+  const [started, setStarted] = useState(false);
   const [digits, setDigits] = useState<string[]>(["0", "0", "0", "0"]);
   const [targets, setTargets] = useState<string[]>(["0", "0", "0", "0"]);
   const [states, setStates] = useState<ReelState[]>(["idle", "idle", "idle", "idle"]);
+  const [next, setNext] = useState(0); // index of the digit to spin on the next press
+  const [gotWinner, setGotWinner] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [authed, setAuthed] = useState(true);
   const timers = useRef<number[]>([]);
@@ -39,64 +42,66 @@ export default function SpinPage() {
   }
   useEffect(() => clearAll, []);
 
-  function runSpin(win: SpinWinner) {
-    clearAll();
-    const target = reelDigits(win.student_id);
-    setDone(false);
-    setDigits(["0", "0", "0", "0"]);
-    setTargets(target);
-    setStates(["idle", "idle", "idle", "idle"]);
-
-    // Start each reel 2s apart; a reel only begins after the previous locks.
-    for (let i = 0; i < REELS; i++) {
-      timers.current.push(
-        window.setTimeout(() => {
-          setStates((s) => {
-            const n = s.slice();
-            n[i] = "spinning";
-            return n;
-          });
-          // Lock this reel when its 2s window ends.
-          timers.current.push(
-            window.setTimeout(() => {
-              setDigits((d) => {
-                const n = d.slice();
-                n[i] = target[i];
-                return n;
-              });
-              setStates((s) => {
-                const n = s.slice();
-                n[i] = "locked";
-                return n;
-              });
-            }, PER_REEL_MS),
-          );
-        }, i * PER_REEL_MS),
-      );
-    }
-    // All reels finish at REELS * PER_REEL_MS; reveal the congratulation.
+  // Spin one reel (index i) on its own, then lock it onto the target digit.
+  function spinDigit(i: number, target: string) {
+    setStates((s) => {
+      const n = s.slice();
+      n[i] = "spinning";
+      return n;
+    });
     timers.current.push(
       window.setTimeout(() => {
+        setDigits((d) => {
+          const n = d.slice();
+          n[i] = target;
+          return n;
+        });
+        setStates((s) => {
+          const n = s.slice();
+          n[i] = "locked";
+          return n;
+        });
         setSpinning(false);
-        setDone(true);
-      }, REELS * PER_REEL_MS + 250),
+        if (i === REELS - 1) {
+          setDone(true);
+          setNext(REELS);
+        } else {
+          setNext(i + 1);
+        }
+      }, PER_REEL_MS),
     );
   }
 
-  async function spin() {
-    if (spinning) return;
+  async function press() {
+    if (spinning || done) return;
     clearAll();
     setErr(null);
-    setDone(false);
     setSpinning(true);
-    try {
-      const r = await api.admin.spin();
-      runSpin(r.winner);
-    } catch (e) {
+    setStarted(true);
+
+    // First press: ask the API for the winner and remember its digits.
+    if (!gotWinner) {
+      try {
+        const r = await api.admin.spin();
+        const t = reelDigits(r.winner.student_id);
+        setTargets(t);
+        setGotWinner(true);
+        spinDigit(0, t[0]);
+      } catch (e) {
+        setSpinning(false);
+        setStarted(false);
+        const status = (e as { status?: number }).status;
+        if (status === 401) setAuthed(false);
+        else setErr((e as Error).message);
+      }
+      return;
+    }
+
+    // Later presses spin the next digit using the already-decided winner.
+    if (next < REELS) {
+      spinDigit(next, targets[next]);
+    } else {
       setSpinning(false);
-      const status = (e as { status?: number }).status;
-      if (status === 401) setAuthed(false);
-      else setErr((e as Error).message);
     }
   }
 
@@ -110,8 +115,6 @@ export default function SpinPage() {
       </div>
     );
   }
-
-  const started = spinning || done;
 
   return (
     <div className="flex min-h-[100dvh] flex-col">
@@ -150,12 +153,20 @@ export default function SpinPage() {
       {err && <p className="mx-4 mb-2 text-center text-xs font-bold uppercase text-danger">{err}</p>}
 
       <div className="p-4">
-        {!spinning && (
+        {!done && (
           <button
-            onClick={spin}
-            className="flex w-full items-center justify-center gap-3 py-8 text-lg font-extrabold uppercase tracking-[0.3em] text-fg transition active:opacity-70 sm:text-2xl"
+            onClick={press}
+            disabled={spinning}
+            className="flex w-full items-center justify-center gap-3 py-8 text-lg font-extrabold uppercase tracking-[0.3em] text-fg transition active:opacity-70 disabled:cursor-default sm:text-2xl"
           >
-            <Dices className="h-7 w-7" /> SPIN
+            <motion.span
+              animate={spinning ? { rotate: 360 } : { rotate: 0 }}
+              transition={spinning ? { repeat: Infinity, duration: 1.1, ease: "linear" } : { duration: 0.2 }}
+              className="inline-flex"
+            >
+              <Dices className="h-7 w-7" />
+            </motion.span>
+            <span>SPIN</span>
           </button>
         )}
       </div>
@@ -165,9 +176,9 @@ export default function SpinPage() {
 
 /**
  * One digit cell. `idle` renders a solid black square; `spinning` scrolls a
- * vertical column of digits downward through the window, decelerating (easeOut)
- * as it lands on the target, with soft fading at the window edges (no hard
- * clip); `locked` shows the final sharp digit.
+ * column of digits downward through the window (digits enter from the top and
+ * fade out the bottom) and glides smoothly to rest on the target; `locked`
+ * shows the final sharp digit.
  */
 function Reel({
   digit,
@@ -186,7 +197,6 @@ function Reel({
     return <span className="block bg-fg" style={{ width: "0.62em", height: "0.95em", fontSize: FONT }} />;
   }
 
-  // Locked: a single, sharp, centered digit.
   if (state === "locked") {
     return (
       <span
@@ -200,20 +210,13 @@ function Reel({
     );
   }
 
-  // Spinning: a column counts upward through 0-9 repeatedly (so the slow-down
-  // reads as a real counter, not random jumps) and glides to a stop on the
-  // target, which sits at the top row. One continuous deceleration, soft mask
-  // fade at the window edges.
+  // Spinning: column counts upward through 0-9 and glides to a stop on the
+  // target (top row), with a soft mask fade at the window edges.
   const N = 60;
   const td = Number(target);
   const rows: string[] = [];
-  // Fill with an ascending 0..9 cycle ending exactly on the target at row 0.
-  // The reel enters rows from the top in decreasing k (row N-1 first, row 0
-  // last), so row k = (target - k) % 10 makes the visible count rise 0,1,2,... 
-  // and land on the target.
   for (let k = 0; k < N; k++) rows.push(String((td - k + 100) % 10));
 
-  // y as a % of the column height. Row k is centered at -k*(100/N)%.
   const yAt = (k: number) => `-${(k * 100) / N}%`;
   const start = N - 1;
 

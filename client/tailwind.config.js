@@ -6,6 +6,7 @@ export default {
       fontFamily: {
         mono: ["'JetBrains Mono'", "ui-monospace", "SFMono-Regular", "Menlo", "monospace"],
         display: ["'JetBrains Mono'", "ui-monospace", "monospace"],
+        jersey: ["'Graduate'", "'JetBrains Mono'", "ui-monospace", "monospace"],
       },
       colors: {
         base: "#cfdde6",
