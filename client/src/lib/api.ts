@@ -217,6 +217,61 @@ export interface Showcase {
 const TOKEN_KEY = "voter_token";
 const ADMIN_KEY = "admin_token";
 
+/**
+ * Downscale large photos in the browser before upload (max 1600px, JPEG). Phone
+ * cameras produce 5-10MB images that stall on slow links / hit timeouts; this
+ * keeps uploads fast and reliable. Falls back to the original file on any error.
+ */
+async function shrinkImage(file: File): Promise<File> {
+  if (!file.type.startsWith("image/") || file.type === "image/svg+xml" || file.type === "image/gif") return file;
+  const MAX = 1600;
+  let w = 0;
+  let h = 0;
+  let src: CanvasImageSource | null = null;
+  try {
+    if (typeof createImageBitmap === "function") {
+      const bm = await createImageBitmap(file);
+      w = bm.width;
+      h = bm.height;
+      src = bm;
+    }
+  } catch {
+    /* try the <img> path below */
+  }
+  if (!src) {
+    try {
+      const url = URL.createObjectURL(file);
+      const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+        const im = new Image();
+        im.onload = () => resolve(im);
+        im.onerror = () => reject(new Error("decode failed"));
+        im.src = url;
+      });
+      URL.revokeObjectURL(url);
+      w = img.naturalWidth;
+      h = img.naturalHeight;
+      src = img;
+    } catch {
+      return file;
+    }
+  }
+  if (!w || !h) return file;
+  const scale = Math.min(1, MAX / Math.max(w, h));
+  if (scale === 1 && file.size <= 600 * 1024) return file;
+  const cw = Math.max(1, Math.round(w * scale));
+  const ch = Math.max(1, Math.round(h * scale));
+  const canvas = document.createElement("canvas");
+  canvas.width = cw;
+  canvas.height = ch;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return file;
+  ctx.drawImage(src, 0, 0, cw, ch);
+  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.86));
+  if (!blob || blob.size >= file.size) return file;
+  const base = file.name.replace(/\.[^.]+$/, "") || "photo";
+  return new File([blob], `${base}.jpg`, { type: "image/jpeg" });
+}
+
 export const session = {
   voterToken: () => localStorage.getItem(TOKEN_KEY),
   setVoter: (t: string) => localStorage.setItem(TOKEN_KEY, t),
@@ -343,8 +398,9 @@ export const api = {
     },
 
     upload: async (file: File) => {
+      const prepared = await shrinkImage(file);
       const fd = new FormData();
-      fd.append("file", file);
+      fd.append("file", prepared);
       return request<{ photo: string }>("/api/admin/upload", { method: "POST", body: fd }, true);
     },
 
