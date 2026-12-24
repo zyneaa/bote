@@ -155,8 +155,8 @@ func (a *API) adminUpload(w http.ResponseWriter, r *http.Request) {
 	if _, ok := a.requireKind(w, r, KindAdmin); !ok {
 		return
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, 6<<20) // 6 MB cap
-	if err := r.ParseMultipartForm(6 << 20); err != nil {
+	r.Body = http.MaxBytesReader(w, r.Body, 100<<20) // 100 MB cap
+	if err := r.ParseMultipartForm(100 << 20); err != nil {
 		writeErr(w, 400, "file too large or malformed")
 		return
 	}
