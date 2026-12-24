@@ -751,12 +751,6 @@ function ChosenPanel({ item, cat }: { item: Item; cat: Category }) {
           {cat === "SINGER" && item.song ? (
             <p className="relative z-10 text-sm font-bold uppercase tracking-wide text-white/80">{item.song}</p>
           ) : null}
-
-          {cat !== "SINGER" && cat !== "PERFORMANCE" && item.number != null ? (
-            <p className="relative z-10 text-lg font-normal uppercase leading-none tracking-[0.15em] text-white/80">
-              #{String(item.number).padStart(2, "0")}
-            </p>
-          ) : null}
         </div>
       </div>
     </motion.div>
