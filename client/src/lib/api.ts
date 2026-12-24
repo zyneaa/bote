@@ -422,6 +422,12 @@ export const api = {
         {},
         true,
       ),
+    votersRange: (prefix: string, from: number, to: number) =>
+      request<{ items: { student_id: string; name: string; nrc: string }[] }>(
+        `/api/admin/voters/range?prefix=${encodeURIComponent(prefix)}&from=${from}&to=${to}`,
+        {},
+        true,
+      ),
     voterVotes: (id: string) =>
       request<{ student_id: string; choices: VoterVote[] }>(
         `/api/admin/voters/${encodeURIComponent(id)}/votes`,

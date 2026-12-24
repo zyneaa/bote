@@ -265,6 +265,58 @@ func (a *API) adminResults(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, out)
 }
 
+// adminVotersRange returns real student rows whose id is "<prefix><digits>" with
+// the numeric part in [from, to]. Used by the QR ticket studio so printed codes
+// always match the stored credentials exactly.
+func (a *API) adminVotersRange(w http.ResponseWriter, r *http.Request) {
+	if _, ok := a.requireKind(w, r, KindAdmin); !ok {
+		return
+	}
+	prefix := strings.ToUpper(strings.TrimSpace(r.URL.Query().Get("prefix")))
+	from := atoiOr(r.URL.Query().Get("from"), 0)
+	to := atoiOr(r.URL.Query().Get("to"), -1)
+	if prefix == "" || from < 0 || to < from || to-from > 2000 {
+		writeErr(w, 400, "invalid range")
+		return
+	}
+	rows, err := a.Pool.Query(r.Context(),
+		`SELECT student_id, name, nrc FROM students
+		 WHERE UPPER(student_id) LIKE $1 || '%'
+		 ORDER BY student_id`, prefix)
+	if err != nil {
+		writeErr(w, 500, "db error")
+		return
+	}
+	defer rows.Close()
+	type item struct {
+		StudentID string `json:"student_id"`
+		Name      string `json:"name"`
+		NRC       string `json:"nrc"`
+	}
+	out := []item{}
+	for rows.Next() {
+		var it item
+		if err := rows.Scan(&it.StudentID, &it.Name, &it.NRC); err != nil {
+			writeErr(w, 500, "db error")
+			return
+		}
+		suffix := strings.TrimPrefix(strings.ToUpper(it.StudentID), prefix)
+		n, err := strconv.Atoi(suffix)
+		if err != nil || suffix == "" {
+			continue
+		}
+		if n < from || n > to {
+			continue
+		}
+		out = append(out, it)
+	}
+	if err := rows.Err(); err != nil {
+		writeErr(w, 500, "db error")
+		return
+	}
+	writeJSON(w, 200, map[string]any{"items": out})
+}
+
 // adminSearchVoters lists students (paginated) filtered by id / name / nrc.
 func (a *API) adminSearchVoters(w http.ResponseWriter, r *http.Request) {
 	if _, ok := a.requireKind(w, r, KindAdmin); !ok {

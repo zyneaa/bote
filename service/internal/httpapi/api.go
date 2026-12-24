@@ -98,6 +98,7 @@ func (a *API) Routes() http.Handler {
 	mux.HandleFunc("GET /api/admin/logs/ws", a.adminLogsWS)
 	mux.HandleFunc("GET /api/admin/results", rateLimit(generalLimiter, a.adminResults))
 	mux.HandleFunc("GET /api/admin/voters", rateLimit(generalLimiter, a.adminSearchVoters))
+	mux.HandleFunc("GET /api/admin/voters/range", rateLimit(generalLimiter, a.adminVotersRange))
 	mux.HandleFunc("GET /api/admin/voters/{id}/votes", rateLimit(generalLimiter, a.adminVoterVotes))
 	mux.HandleFunc("POST /api/admin/voters", rateLimit(generalLimiter, a.adminCreateVoter))
 	mux.HandleFunc("POST /api/admin/voters/batch", rateLimit(generalLimiter, a.adminBatchVoters))

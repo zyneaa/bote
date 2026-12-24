@@ -3424,8 +3424,6 @@ function TicketStudio({ onClose, initialQuery }: { onClose: () => void; initialQ
   const [from, setFrom] = useState("0");
   const [to, setTo] = useState("20");
   const [idDigits, setIdDigits] = useState("4");
-  const [nrcStart, setNrcStart] = useState("0");
-  const [nrcDigits, setNrcDigits] = useState("6");
   const [tickets, setTickets] = useState<TicketData[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [pdfBusy, setPdfBusy] = useState(false);
@@ -3443,8 +3441,6 @@ function TicketStudio({ onClose, initialQuery }: { onClose: () => void; initialQ
     }
   }, [initialQuery]);
 
-  const pad = (n: number, w: number) => String(n).padStart(w, "0");
-
   async function load() {
     const f = Number(from);
     const t = Number(to);
@@ -3460,16 +3456,14 @@ function TicketStudio({ onClose, initialQuery }: { onClose: () => void; initialQ
     setBusy(true);
     setTickets(null);
     try {
-      const w = Number(idDigits) || 4;
-      const nw = Number(nrcDigits) || 6;
-      const ns = Number(nrcStart) || 0;
-      // Generated tickets are derived from the range. Names default to the ID
-      // (same as batch add); they can be edited later on the voter record.
-      const list: TicketData[] = Array.from({ length: t - f + 1 }, (_, i) => {
-        const id = prefix.toUpperCase() + pad(f + i, w);
-        return { student_id: id, name: id, nrc: pad(ns + i, nw) };
-      });
-      setTickets(list);
+      // Pull the real stored students for this range so the QR payload matches
+      // their actual id/nrc (no guessed NRC values).
+      const res = await api.admin.votersRange(prefix.trim().toUpperCase(), f, t);
+      if (!res.items.length) {
+        setErr("No students in this range — add them on the Voters tab first");
+        return;
+      }
+      setTickets(res.items.map((v) => ({ student_id: v.student_id, name: v.name, nrc: v.nrc })));
     } catch (e) {
       setErr((e as Error).message);
     } finally {
@@ -3516,12 +3510,6 @@ function TicketStudio({ onClose, initialQuery }: { onClose: () => void; initialQ
             </Field>
             <Field label="ID digits" icon={Hash}>
               <input value={idDigits} onChange={(e) => setIdDigits(e.target.value.replace(/\D+/g, ""))} inputMode="numeric" className={`${FIELD} px-3 py-2 text-sm font-bold`} />
-            </Field>
-            <Field label="NRC start" icon={Hash}>
-              <input value={nrcStart} onChange={(e) => setNrcStart(e.target.value.replace(/\D+/g, ""))} inputMode="numeric" className={`${FIELD} px-3 py-2 text-sm font-bold`} />
-            </Field>
-            <Field label="NRC digits" icon={Hash}>
-              <input value={nrcDigits} onChange={(e) => setNrcDigits(e.target.value.replace(/\D+/g, ""))} inputMode="numeric" className={`${FIELD} px-3 py-2 text-sm font-bold`} />
             </Field>
           </div>
 
